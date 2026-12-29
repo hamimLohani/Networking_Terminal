@@ -1,0 +1,652 @@
+%% ============================================================
+%% Chapter 5: Text processing (sort, uniq, cut, sed, awk, xargs)
+%% ============================================================
+\chapter{Text Processing}
+\label{ch:text}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item order text alphabetically, numerically, by human-readable size or by a specific column with \cmd{sort};
+  \item remove duplicates and build frequency rankings by combining \cmd{sort} and \cmd{uniq};
+  \item slice delimited columns and translate characters with \cmd{cut} and \cmd{tr};
+  \item search-and-replace, delete lines and edit files safely in place on macOS with BSD \cmd{sed};
+  \item filter rows, compute column arithmetic and group totals with \cmd{awk};
+  \item convert standard input lines into safe command arguments with \cmd{xargs} (including NUL-safe \texttt{-0});
+  \item spot and avoid the classic BSD vs GNU differences in \cmd{sed -i}, \cmd{cut}, \cmd{awk} and \cmd{xargs}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Thinking in lines and columns}
+
+Most data a developer touches --- log files, CSV exports, Git history, command output, configuration files --- is plain text
+organised into \textbf{records} (usually lines) and \textbf{fields} (columns separated by commas, tabs, colons or whitespace).
+Rather than writing a Python script every time you want a quick answer from a 500\,MB CSV or log file, Unix gives you six
+specialised power tools:
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Tool} & \textbf{Reach for it when you want to\ldots}\\
+\midrule
+\texttt{sort} & put lines in alphabetical, numerical, size or column order\\
+\texttt{uniq} & collapse adjacent duplicates or count how often each value occurs\\
+\texttt{cut} (\& \texttt{tr}) & extract columns separated by a \emph{single} character such as \texttt{,} or \texttt{:}\\
+\texttt{sed} & apply regex search-and-replace or delete/print matching lines in a stream\\
+\texttt{awk} & split on any whitespace or delimiter, compare numbers, calculate totals or reformat columns\\
+\texttt{xargs} & turn a stream of file names or IDs on \texttt{stdin} into arguments for another command\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+By default, every filter reads text, prints the transformed result to \texttt{stdout}, and leaves your original file untouched.
+Only \texttt{sed -i} (or commands invoked via \texttt{xargs}) modifies files directly.
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 5]
+Run these commands to create the CSV, log and config files used throughout this chapter.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05
+$ cd ~/terminal-practice/ch05
+$ cat > orders.csv <<'EOF'
+id,customer,category,qty,price
+101,alice,books,2,15.50
+102,bob,hardware,1,120.00
+103,alice,books,1,22.00
+104,carol,software,3,49.00
+105,bob,books,4,10.00
+106,alice,hardware,1,85.00
+EOF
+$ cat > access.log <<'EOF'
+192.168.1.10 GET /api/items 200 18ms
+10.0.0.5 POST /api/login 401 42ms
+192.168.1.10 GET /api/cart 200 25ms
+192.168.1.10 POST /api/orders 500 310ms
+10.0.0.8 GET /api/items 200 12ms
+10.0.0.5 POST /api/login 200 37ms
+EOF
+$ cat > service.ini <<'EOF'
+# Database settings
+host = localhost
+port = 5432
+
+# App environment
+env = development
+EOF
+\end{lstlisting}
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Sorting and counting: \texttt{sort} and \texttt{uniq}}
+
+\subsection{\texttt{sort} --- sort lines of text}
+
+By default, \texttt{sort} compares entire lines character by character (so \texttt{10} comes \emph{before} \texttt{2} because
+\texttt{'1'} precedes \texttt{'2'}!). Tell \texttt{sort} when values are numbers or human sizes, and when to compare by a specific column.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+sort [options] [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-r & Reverse order (highest or Z first).\\
+-n & Numeric sort (\texttt{2} before \texttt{10}; handles decimals and negative numbers).\\
+-h & Human-numeric sort: understands suffixes \texttt{K}, \texttt{M}, \texttt{G} (as printed by \texttt{du -h} or \texttt{ls -lh}).\\
+-u & Unique: output only the first of equal lines.\\
+-f & Fold lowercase into uppercase (case-insensitive sort).\\
+-t CHAR & Use \texttt{CHAR} as the field separator instead of whitespace.\\
+-k F1,F2 & Sort by field \texttt{F1} through \texttt{F2} (1-based). Always specify \texttt{-k3,3} rather than bare \texttt{-k3} (which sorts from field 3 to the end of the line!). Append flags like \texttt{n} or \texttt{r} per key: \texttt{-k5,5nr}.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ printf '10\n2\n100\n' | sort
+10
+100
+2
+$ printf '10\n2\n100\n' | sort -n
+2
+10
+100
+$ tail -n +2 orders.csv | sort -t, -k5,5nr
+102,bob,hardware,1,120.00
+106,alice,hardware,1,85.00
+104,carol,software,3,49.00
+103,alice,books,1,22.00
+101,alice,books,2,15.50
+105,bob,books,4,10.00
+$ tail -n +2 orders.csv | sort -t, -k3,3 -k5,5nr
+103,alice,books,1,22.00
+101,alice,books,2,15.50
+105,bob,books,4,10.00
+102,bob,hardware,1,120.00
+106,alice,hardware,1,85.00
+104,carol,software,3,49.00
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Alphabetical (lexicographical) sort compares digit characters left to right.
+  \item[5--8] \texttt{-n} compares numeric values.
+  \item[9--15] \texttt{tail -n +2} skips the CSV header line so \texttt{price} is not sorted with the numbers.
+        \texttt{-t,} sets comma as the column separator, and \texttt{-k5,5nr} sorts solely on column 5, numerically (\texttt{n}) and in reverse (\texttt{r}).
+  \item[16--22] Multi-key sort: first alphabetically by category (column 3), and whenever two rows share a category, by price descending (\texttt{-k5,5nr}).
+\end{itemize}
+
+\begin{tipbox}[Tip: Keeping a CSV header at the top]
+If you want the header line printed first followed by the sorted data, run both inside a subshell or braces:
+\lstinline!{ head -n 1 orders.csv; tail -n +2 orders.csv | sort -t, -k5,5nr; }!.
+\end{tipbox}
+
+\subsection{\texttt{uniq} --- collapse or count adjacent duplicate lines}
+
+\texttt{uniq} compares each line \textbf{only with the line immediately before it}. If duplicate lines are scattered across
+a file, \texttt{uniq} will not merge them unless you run \texttt{sort} first!
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+sort [file] | uniq [options]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-c & Prefix each line with how many times it occurred consecutively.\\
+-d & Print \emph{only} duplicated lines (those appearing 2 or more times).\\
+-u & Print \emph{only} lines that appeared once (no duplicates).\\
+-i & Case-insensitive comparison.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cut -d' ' -f1 access.log | uniq
+192.168.1.10
+10.0.0.5
+192.168.1.10
+10.0.0.8
+10.0.0.5
+$ cut -d' ' -f1 access.log | sort | uniq -c | sort -nr
+   3 192.168.1.10
+   2 10.0.0.5
+   1 10.0.0.8
+$ cut -d' ' -f1 access.log | sort | uniq -d
+10.0.0.5
+192.168.1.10
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Without \texttt{sort}, \texttt{192.168.1.10} appears twice in the output because \texttt{10.0.0.5} interrupted the run on line 2!
+        Only lines 3 and 4 of \texttt{access.log} were adjacent duplicates.
+  \item[7--10] One of the most useful pipelines in all of Unix: extract values (\texttt{cut}), group identical ones together (\texttt{sort}),
+        count each group (\texttt{uniq -c}), and rank from highest count to lowest (\texttt{sort -nr}).
+  \item[11--13] \texttt{-d} lists only IPs that made more than one request.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Slicing columns and characters: \texttt{cut} and \texttt{tr}}
+
+\subsection{\texttt{cut} --- extract columns or character ranges}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+cut -d DELIM -f LIST [file ...]
+cut -c LIST [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-d CHAR & Single-character field delimiter (default is a TAB character, \emph{not} spaces!).\\
+-f LIST & Fields to keep: \texttt{2} (second), \texttt{1,3} (first and third), \texttt{2-4} (second through fourth), \texttt{3-} (third onwards).\\
+-s & With \texttt{-f}: skip lines that do not contain the delimiter at all.\\
+-c LIST & Cut by 1-based character position, e.g. \texttt{-c 1-10} for a 10-character date prefix.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cut -d, -f2,5 orders.csv
+customer,price
+alice,15.50
+bob,120.00
+alice,22.00
+carol,49.00
+bob,10.00
+alice,85.00
+$ cut -d' ' -f2,3,4 access.log
+GET /api/items 200
+POST /api/login 401
+GET /api/cart 200
+POST /api/orders 500
+GET /api/items 200
+POST /api/login 200
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--8] Splits on \texttt{,} and keeps columns 2 and 5, separated by the same delimiter. Note that \texttt{cut} always prints columns
+        in their original left-to-right order (\texttt{-f5,2} still prints column 2 before column 5; use \texttt{awk} to reorder columns).
+  \item[9--15] Splits \texttt{access.log} on a single space and extracts HTTP method, path and status code.
+\end{itemize}
+
+\begin{macbox}
+GNU \texttt{cut} has \texttt{--complement} (drop the listed columns) and \texttt{--output-delimiter}; BSD \texttt{cut} on macOS has neither.
+Also, \texttt{cut -d' '} splits on \emph{every single space}, so padded output like \texttt{ls -l} or \texttt{wc} creates empty columns.
+Either squeeze repeated spaces first with \texttt{tr -s ' '} (see below) or use \texttt{awk}, which splits on runs of whitespace automatically.
+\end{macbox}
+
+\subsection{\texttt{tr} --- translate, squeeze or delete characters}
+
+\texttt{tr} reads \textbf{only from \texttt{stdin}} (never a file name argument!) and operates on individual characters, not words.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+tr [options] set1 [set2] < file
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+tr 'a-z' 'A-Z' & Translate each character in \texttt{set1} to the corresponding position in \texttt{set2}.\\
+-d set1 & Delete every character in \texttt{set1} (e.g. \texttt{tr -d '\textbackslash r'} strips Windows \texttt{CRLF} carriage returns).\\
+-s set1 & Squeeze repeated runs of characters in \texttt{set1} down to one (e.g. \texttt{tr -s ' '}).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ tr ',' '\t' < orders.csv | head -n 3
+id      customer        category        qty     price
+101     alice           books           2       15.50
+102     bob             hardware        1       120.00
+$ echo "too    many   spaces" | tr -s ' ' | cut -d' ' -f2
+many
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Converts commas to tabs for easy reading. Notice \texttt{< orders.csv}: \texttt{tr} does not accept file names!
+  \item[5--6] \texttt{tr -s ' '} collapses multiple spaces into single spaces so \texttt{cut -d' '} works reliably.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Stream editing: \texttt{sed}}
+
+\texttt{sed} (``stream editor'') reads input line by line, applies editing instructions, and writes the result to \texttt{stdout}.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+sed [-E] [-n] [-i extension] 'script' [file ...]
+sed [-E] -e 'cmd1' -e 'cmd2' [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-E & Use extended regular expressions (\texttt{+ ? | ( )}; works on both macOS BSD \texttt{sed} and GNU \texttt{sed}).\\
+-n & Quiet mode: do not print lines automatically; print only lines matched by an explicit \texttt{p} command.\\
+-e CMD & Add an editing command (use several \texttt{-e} flags to chain edits cleanly).\\
+-i EXT & Edit files \textbf{in place}, saving a backup with suffix \texttt{EXT}. On macOS \texttt{EXT} is \textbf{mandatory} (pass \texttt{-i ''} for no backup).\\
+\end{optiontable}
+
+\cmdpart{Essential \texttt{sed} script commands}
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Expression} & \textbf{Meaning}\\
+\midrule
+\texttt{s/regex/replacement/} & Replace the \emph{first} match on each line\\
+\texttt{s/regex/replacement/g} & Replace \emph{all} matches on each line (\texttt{g} = global)\\
+\texttt{s|/old/path|/new/path|g} & Use any delimiter (e.g. \texttt{|}) to avoid escaping slashes \texttt{/}\\
+\texttt{3s/a/b/} \textrm{or} \texttt{/pat/s/a/b/g} & Restrict substitution to line 3 or to lines matching \texttt{pat}\\
+\texttt{1d} \textrm{or} \texttt{/regex/d} & Delete line 1, or delete every line matching \texttt{regex}\\
+\texttt{2,4p} (with \texttt{-n}) & Print only lines 2 through 4\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{warningbox}[Warning: \texttt{sed -i} modifies files in place]
+Without \texttt{-i}, \texttt{sed} safely previews changes on \texttt{stdout}. Once you add \texttt{-i ''}, \texttt{sed} overwrites the original
+file with no backup and no undo. Always run your \texttt{sed} command \emph{without} \texttt{-i} first to inspect the output, or pass a backup
+extension such as \texttt{-i.bak} so you can recover the original file if your regex matched too much.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ sed 's/localhost/db.prod.internal/' service.ini
+# Database settings
+host = db.prod.internal
+port = 5432
+
+# App environment
+env = development
+$ sed -E -e '/^#/d' -e '/^$/d' service.ini
+host = localhost
+port = 5432
+env = development
+$ sed -E 's|^([0-9.]+) ([A-Z]+) ([^ ]+).*|\2 \3 (from \1)|' access.log | head -n 2
+GET /api/items (from 192.168.1.10)
+POST /api/login (from 10.0.0.5)
+$ cp service.ini service-copy.ini
+$ sed -i.bak 's/development/staging/' service-copy.ini
+$ ls service-copy*
+service-copy.ini     service-copy.ini.bak
+$ diff -u service-copy.ini.bak service-copy.ini
+--- service-copy.ini.bak    2026-12-29 18:45:00
++++ service-copy.ini        2026-12-29 18:45:02
+@@ -3,4 +3,4 @@
+ port = 5432
+ 
+ # App environment
+-env = development
++env = staging
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--7] Previews replacing \texttt{localhost} on \texttt{stdout}; \texttt{service.ini} on disk is untouched.
+  \item[8--11] Two \texttt{-e} commands strip comment lines (\texttt{\textasciicircum\#}) and empty lines (\texttt{\textasciicircum\$}), leaving only active settings.
+  \item[12--14] Uses \texttt{|} as the delimiter (so \texttt{/api/items} needs no backslashes) and three capture groups \texttt{(...)} referenced in the replacement as \texttt{\textbackslash1}, \texttt{\textbackslash2}, \texttt{\textbackslash3}.
+  \item[15--27] Works on a copy first, runs \texttt{sed -i.bak} to update it in place while keeping \texttt{service-copy.ini.bak}, and checks the exact change (with 3 lines of unified context) using \texttt{diff -u}.
+\end{itemize}
+
+\begin{macbox}[The \#1 macOS vs Linux gotcha: \texttt{sed -i}]
+\begin{itemize}
+  \item \textbf{In-place flag:} Linux tutorials write \texttt{sed -i 's/old/new/g' file}. On macOS, BSD \texttt{sed} requires an explicit backup argument
+        after \texttt{-i}, so it interprets \texttt{'s/old/new/g'} as the \emph{backup extension} and fails!
+        \begin{itemize}
+          \item macOS only (no backup): \texttt{sed -i '' 's/old/new/g' file} (two single quotes after a space).
+          \item \textbf{Portable across both macOS and Linux} (creates \texttt{file.bak}): \texttt{sed -i.bak 's/old/new/g' file} (no space!).
+        \end{itemize}
+  \item \textbf{Newlines and tabs in replacements:} GNU \texttt{sed} turns \texttt{\textbackslash n} and \texttt{\textbackslash t} on the right-hand side of \texttt{s///} into a newline and tab.
+        BSD \texttt{sed} prints literal \texttt{n} and \texttt{t}! In zsh, use ANSI-C quotes: \lstinline|sed $'s/,/\t/g' file| or \texttt{tr}.
+\end{itemize}
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Field-aware processing and summaries: \texttt{awk}}
+
+\texttt{awk} is a tiny, fast data-processing language built into every Unix system. For every input line, \texttt{awk} automatically splits the
+line into fields \texttt{\$1}, \texttt{\$2}, \ldots, \texttt{\$NF} (with \texttt{\$0} holding the entire line) and runs any \texttt{pattern \{ action \}}
+rule whose pattern matches.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+awk [-F sep] [-v var=val] 'BEGIN { ... } pattern { action } END { ... }' [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options and built-in variables}
+\begin{optiontable}
+-F CHAR & Input field separator (default: any run of spaces/tabs). Example: \texttt{-F,} for CSV.\\
+-v k=val & Pass a shell value safely into an \texttt{awk} variable (\texttt{-v limit=50}).\\
+\$1, \$2, \$NF & First field, second field, last field (\texttt{\$0} is the whole line).\\
+NR / NF & Current line (\textbf{N}umber of \textbf{R}ecord, 1-based) / \textbf{N}umber of \textbf{F}ields on this line.\\
+BEGIN / END & Blocks run once \emph{before} reading input / once \emph{after} all lines have been processed.\\
+OFS & Output field separator used whenever \texttt{print \$1, \$2} separates items with commas.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ awk '$4 >= 400 { print $1, $2, $3, "-> HTTP", $4 }' access.log
+10.0.0.5 POST /api/login -> HTTP 401
+192.168.1.10 POST /api/orders -> HTTP 500
+$ awk -F, 'NR > 1 { printf "%-8s %-10s $%6.2f\n", $2, $3, $4 * $5 }' orders.csv
+alice    books      $ 31.00
+bob      hardware   $120.00
+alice    books      $ 22.00
+carol    software   $147.00
+bob      books      $ 40.00
+alice    hardware   $ 85.00
+$ awk -F, '
+  NR > 1 {
+    line = $4 * $5
+    total += line
+    by_cat[$3] += line
+  }
+  END {
+    for (c in by_cat) printf "%-10s $%6.2f\n", c, by_cat[c]
+    printf "TOTAL      $%6.2f\n", total
+  }
+' orders.csv | sort
+TOTAL      $445.00
+books      $ 93.00
+hardware   $205.00
+software   $147.00
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Default whitespace splitting on \texttt{access.log}: field 4 is the HTTP status code. Only rows with \texttt{\$4 >= 400} trigger the \texttt{print} action.
+        Notice the \textbf{single quotes} around the \texttt{awk} program: if you used double quotes, zsh would replace \texttt{\$1} and \texttt{\$4} before \texttt{awk} ever ran!
+  \item[4--10] \texttt{-F,} splits CSV columns. \texttt{NR > 1} skips row 1 (the header). \texttt{\$4 * \$5} multiplies \texttt{qty} by \texttt{price}, and \texttt{printf} aligns text left (\texttt{\%-8s}) and numbers to two decimal places (\texttt{\%6.2f}).
+  \item[11--25] Multi-line \texttt{awk} script: accumulates a grand \texttt{total} and an associative array (dictionary) \texttt{by\_cat[\$3]} keyed by category name.
+        The \texttt{END} block runs after the last line and prints every category plus the grand total (\texttt{\$445.00}). Because associative array iteration order is unspecified, piping into \texttt{sort} makes the output deterministic.
+\end{itemize}
+
+\begin{macbox}
+macOS ships classic BSD \texttt{awk} (Brian Kernighan's ``one true awk''); Linux distributions usually ship GNU \texttt{gawk}.
+Everything in POSIX \texttt{awk} (shown above) works identically on both, whereas GNU-specific functions like \texttt{gensub()},
+\texttt{asort()} and \texttt{strftime()} require \texttt{brew install gawk}. Note also that simple \texttt{awk -F,} does not parse quoted CSV fields
+that contain embedded commas (such as \texttt{"Smith, Alice"}); for complex CSVs use Python's \texttt{csv} module.
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Building argument lists: \texttt{xargs}}
+
+Commands like \texttt{grep}, \texttt{sort} and \texttt{wc} happily read data from \texttt{stdin}, whereas commands like \texttt{cp}, \texttt{mv},
+\texttt{rm}, \texttt{mkdir}, \texttt{stat} and \texttt{touch} ignore \texttt{stdin} completely and expect file names as \textbf{command-line arguments}.
+\texttt{xargs} bridges the gap: it reads items from \texttt{stdin} and runs a target command with those items appended (or substituted) as arguments.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+producer | xargs [options] [command [initial-args]]
+find ... -print0 | xargs -0 [options] command
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-0 & Split input on NUL (\texttt{\textbackslash0}) bytes instead of spaces/quotes. Always pair with \texttt{find ... -print0} so spaces in file names cannot break anything.\\
+-n NUM & Pass at most \texttt{NUM} items per command invocation.\\
+-I REPL & Run once per input line, replacing \texttt{REPL} (commonly \texttt{\{\}}) wherever it appears in the command.\\
+-t & Trace: print each constructed command to \texttt{stderr} right before executing it.\\
+-p & Prompt for \texttt{y/n} confirmation before each execution.\\
+-P MAX & Run up to \texttt{MAX} commands in parallel.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: preview \texttt{xargs} before running modifying commands]
+When \texttt{xargs} feeds \texttt{rm}, \texttt{mv} or \texttt{sed -i}, a surprising input line or a space in an unquoted file name can target the wrong files
+(for example, \texttt{My Notes.txt} without \texttt{-0} becomes two arguments: \texttt{My} and \texttt{Notes.txt}!). Always preview first by putting \texttt{echo}
+in front of the target command (\texttt{... | xargs -0 echo rm}), or use \texttt{-p} to approve each call, and always use \texttt{find ... -print0 | xargs -0}.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ printf 'alpha\nbeta\ngamma\n' | xargs -n 2 echo "Batch:"
+Batch: alpha beta
+Batch: gamma
+$ mkdir -p backups
+$ find . -maxdepth 1 -name '*.ini' -print0 | xargs -0 -t -I {} cp {} backups/{}.copy
+cp ./service.ini backups/./service.ini.copy
+cp ./service-copy.ini backups/./service-copy.ini.copy
+$ ls backups
+service-copy.ini.copy   service.ini.copy
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{-n 2} groups the three input words into batches of at most 2 arguments per \texttt{echo "Batch:"} call.
+  \item[4--7] \texttt{find ... -print0} outputs paths separated by NUL bytes; \texttt{xargs -0} reads NUL-separated paths safely even if names contain spaces;
+        \texttt{-I \{\}} places each path both as the source and inside the destination name; and \texttt{-t} prints each exact \texttt{cp} command before running it.
+  \item[8--9] Confirms both backup copies were created.
+\end{itemize}
+
+\begin{checkbox}
+When \texttt{stdin} is completely empty, BSD \texttt{xargs} on macOS runs the command \emph{zero} times, whereas GNU \texttt{xargs} runs it \emph{once} with no extra arguments
+unless you pass \texttt{-r} (\texttt{--no-run-if-empty}). Recent macOS releases accept \texttt{xargs -r} as a compatibility flag, while older macOS versions rejected \texttt{-r}.
+Check \texttt{man xargs} on your Mac before putting \texttt{xargs -r} in a script.
+\end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[\texttt{uniq} leaving duplicates behind.] \texttt{uniq data.txt} only merges consecutive identical lines.
+    \emph{Fix:} \texttt{sort data.txt | uniq} (or \texttt{sort -u data.txt} when you do not need \texttt{-c} or \texttt{-d}).
+  \item[Double-quoting \texttt{awk} scripts.] \texttt{awk "\{print \$1\}" file} expands \texttt{\$1} in zsh (usually to empty string, printing the whole line!).
+    \emph{Fix:} always wrap \texttt{awk} programs in single quotes: \texttt{awk '\{print \$1\}' file}; pass shell variables via \texttt{-v var="\$val"}.
+  \item[\texttt{sed -i 's/a/b/' file} failing on macOS.] BSD \texttt{sed} consumes \texttt{'s/a/b/'} as the backup suffix.
+    \emph{Fix:} \texttt{sed -i '' 's/a/b/' file} (macOS) or \texttt{sed -i.bak 's/a/b/' file} (works on macOS and Linux).
+  \item[Loose \texttt{-k} keys in \texttt{sort}.] \texttt{sort -t, -k3} sorts from column 3 \emph{all the way to the end of the line}, not just column 3.
+    \emph{Fix:} bound the key explicitly: \texttt{sort -t, -k3,3}.
+  \item[Using \texttt{cut -d' '} on variable whitespace.] Multi-space alignment produces blank fields.
+    \emph{Fix:} \texttt{awk '\{print \$2\}'} or \texttt{tr -s ' ' | cut -d' ' -f2}.
+  \item[Passing file names with spaces to plain \texttt{xargs}.] Default \texttt{xargs} splits on spaces and newlines.
+    \emph{Fix:} \texttt{find ... -print0 | xargs -0 ...}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 5 exercises]
+Run the chapter practice setup first if you have not already, then copy its files into an isolated exercise folder:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05-ex
+$ cd ~/terminal-practice/ch05-ex
+$ cp ~/terminal-practice/ch05/orders.csv ~/terminal-practice/ch05/access.log ~/terminal-practice/ch05/service.ini .
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c5e1}{Sorting and frequency tables}
+Using \texttt{orders.csv} and \texttt{access.log} in \texttt{\textasciitilde/terminal-practice/ch05-ex}:
+(a) print the data rows of \texttt{orders.csv} (no header) sorted by quantity (\texttt{qty}) from highest to lowest;
+(b) list the unique product categories in alphabetical order;
+(c) produce a ranked frequency count of how many orders each customer placed, highest first;
+(d) produce a ranked frequency count of HTTP status codes in \texttt{access.log}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c5e2}{Cutting and translating}
+In \texttt{\textasciitilde/terminal-practice/ch05-ex}:
+(a) extract only \texttt{id} and \texttt{category} from \texttt{orders.csv}, converting the comma between them into a colon \texttt{:};
+(b) extract the list of login shell paths (the 7th colon-separated field) from \texttt{/etc/passwd}, remove comment lines starting with \texttt{\#}, and list each unique shell path once;
+(c) create a file with Windows line endings via \lstinline|printf 'one\r\ntwo\r\n' > win.txt|, verify the \texttt{\textasciicircum M} markers with \texttt{cat -e win.txt}, and write a \texttt{tr} command creating a clean Unix file \texttt{unix.txt}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c5e3}{First sed edits}
+Working on \texttt{service.ini} in \texttt{\textasciitilde/terminal-practice/ch05-ex}:
+(a) preview changing \texttt{5432} to \texttt{5433} on \texttt{stdout} without altering the file;
+(b) print \emph{only} lines 2 through 3 of \texttt{service.ini} using \texttt{sed -n};
+(c) copy \texttt{service.ini} to \texttt{prod.ini}, then update \texttt{prod.ini} \emph{in place} so \texttt{localhost} becomes \texttt{10.20.0.5} and \texttt{development} becomes \texttt{production}, keeping a \texttt{.bak} backup file. Verify with \texttt{diff -u}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c5e4}{Regex cleanup and restructuring with sed}
+Set up:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ cat > urls.txt <<'EOF'
+http://example.com/docs/intro.html
+https://api.example.com/v1/users/42
+http://example.com/blog/2026/welcome.html   
+EOF
+\end{lstlisting}
+Write \texttt{sed -E} commands (printing to \texttt{stdout}) to:
+(a) upgrade every \texttt{http://} URL to \texttt{https://} and strip any trailing spaces at the end of lines;
+(b) rewrite \texttt{/v1/users/<id>} paths into \texttt{/v2/accounts/<id>} using a capture group and an alternate delimiter so you do not escape a single slash;
+(c) extract and print \emph{only} the domain name of each URL (e.g. \texttt{example.com}).
+\end{exercise}
+
+\begin{exercise}{Medium}{c5e5}{Column queries and math with awk}
+Using \texttt{orders.csv} and \texttt{access.log} in \texttt{\textasciitilde/terminal-practice/ch05-ex}:
+(a) print the \texttt{id}, \texttt{customer} and computed total (\texttt{qty * price}) for every order whose computed total exceeds \texttt{75.00};
+(b) compute the average request latency in milliseconds across all lines of \texttt{access.log} (hint: in \texttt{awk}, \texttt{\$5 + 0} converts \texttt{"18ms"} into the number \texttt{18}!);
+(c) pass a shell variable \texttt{target="alice"} safely into \texttt{awk} (without breaking single quotes) to print the total amount spent by that customer.
+\end{exercise}
+
+\begin{exercise}{Medium}{c5e6}{Safe batch operations with xargs}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05-ex/e6 && cd ~/terminal-practice/ch05-ex/e6
+$ touch "lecture 01.md" "lecture 02.md" "notes draft.txt"
+\end{lstlisting}
+(a) Show why \texttt{find . -name '*.md' | xargs wc -l} fails on these files, and fix it using NUL delimiters so \texttt{wc -l} counts lines accurately.
+(b) Using \texttt{find ... -print0} and \texttt{xargs -0}, copy every \texttt{.md} file (even with spaces in its name) to a matching \texttt{.md.bak} file, previewing the commands first with \texttt{echo} and tracing execution with \texttt{-t}.
+\end{exercise}
+
+\begin{exercise}{Hard}{c5e7}{Joining pipelines: disk and code audit}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05-ex/e7/pkg/{auth,billing,ui}
+$ cd ~/terminal-practice/ch05-ex/e7
+$ printf 'a\nb\nc\nd\n' > pkg/auth/login.py
+$ printf 'a\nb\n' > pkg/auth/token.py
+$ printf 'a\nb\nc\nd\ne\nf\ng\n' > pkg/billing/charge.py
+$ printf 'a\nb\nc\n' > pkg/ui/view.js
+$ touch "pkg/ui/extra helper.py"
+\end{lstlisting}
+Write commands to:
+(a) count lines across all \texttt{.py} files (handling spaces safely) and sort the per-file lines from largest file to smallest (excluding \texttt{wc}'s \texttt{total} summary line or sorting cleanly);
+(b) compute the total number of lines across all \texttt{.py} files as a single integer using \texttt{find}, \texttt{xargs} and \texttt{awk} (so it stays accurate even if there were thousands of files).
+\end{exercise}
+
+\begin{exercise}{Hard}{c5e8}{Real-world scenario: API SLA \& error report}
+Product engineering needs a quick terminal summary from an API gateway log. Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05-ex/e8 && cd ~/terminal-practice/ch05-ex/e8
+$ cat > gateway.tsv <<'EOF'
+ts	ip	method	endpoint	status	ms
+2026-12-29T10:00:01Z	10.1.0.4	GET	/v1/products	200	22
+2026-12-29T10:00:02Z	10.1.0.9	POST	/v1/checkout	502	1450
+2026-12-29T10:00:03Z	10.1.0.4	GET	/v1/products	200	19
+2026-12-29T10:00:04Z	10.1.0.7	POST	/v1/checkout	200	310
+2026-12-29T10:00:05Z	10.1.0.9	POST	/v1/checkout	504	2005
+2026-12-29T10:00:06Z	10.1.0.12	GET	/v1/cart	404	15
+2026-12-29T10:00:07Z	10.1.0.4	POST	/v1/checkout	200	290
+2026-12-29T10:00:08Z	10.1.0.9	GET	/v1/products	200	25
+EOF
+\end{lstlisting}
+(Note: if pasting turns tabs into spaces, normalize first with \lstinline|tr -s ' ' '\t' < gateway.tsv > tmp && mv tmp gateway.tsv|.)
+Produce three outputs:
+(a) the top IP addresses ranked by total request count;
+(b) all requests violating the 500\,ms SLA (\texttt{ms > 500}), formatted as \texttt{<ts> <endpoint> (<status>) <ms>ms};
+(c) a per-endpoint summary table computed by \texttt{awk} showing: endpoint name, request count, error count (\texttt{status >= 500}), and average latency in milliseconds (to 1 decimal place), sorted alphabetically by endpoint.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Text Processing}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command} & \textbf{What it does}\\
+\cheatgroup{sort and uniq}
+sort -n \textrm{/} sort -nr \textrm{/} sort -h & Numeric / reverse numeric / human sizes (4K, 2M)\\
+sort -u \textrm{/} sort -f & Unique lines / case-insensitive\\
+sort -t, -k5,5nr f.csv & CSV column 5 only, numeric descending\\
+sort f | uniq -c | sort -nr & Frequency table, highest count first\\
+sort f | uniq -d \textrm{/} uniq -u & Only duplicate lines / only lines occurring once\\
+\cheatgroup{cut and tr}
+cut -d, -f1,3 f.csv & Columns 1 and 3 separated by comma\\
+cut -c1-10 f & Characters 1 through 10 of every line\\
+tr 'a-z' 'A-Z' < f & Uppercase (reads stdin only!)\\
+tr -s ' ' \textrm{/} tr -d '\textbackslash r' & Squeeze repeated spaces / delete CR (\texttt{\textbackslash r})\\
+\cheatgroup{sed (stream editor)}
+sed 's/old/new/g' f & Replace all matches per line (to stdout)\\
+sed -E 's|(a)/(b)|\textbackslash2-\textbackslash1|g' f & Extended regex + capture groups + \texttt{|} delimiter\\
+sed -e '/\textasciicircum\#/d' -e '/\textasciicircum\$/d' f & Delete comment and empty lines\\
+sed -n '10,20p' f & Print only lines 10 through 20\\
+sed -i '' 's/a/b/g' f & In-place edit, no backup (\textbf{macOS BSD requires \texttt{''}})\\
+sed -i.bak 's/a/b/g' f & In-place edit with \texttt{f.bak} (works on macOS \& Linux)\\
+\cheatgroup{awk}
+awk '\{print \$1, \$NF\}' f & First and last whitespace-separated fields\\
+awk -F, 'NR > 1 \{print \$2\}' f.csv & Skip header, print CSV column 2\\
+awk -F, '\$5 > 50 \{s += \$4*\$5\} END \{print s\}' f & Filter rows and sum computed values\\
+awk -v u="\$USER" '\$1 == u' f & Pass shell variable safely into single-quoted awk\\
+\cheatgroup{xargs}
+cmd | xargs -n 2 echo & Pass at most 2 stdin items per command call\\
+find . -name '*.txt' -print0 | xargs -0 wc -l & NUL-safe handling of spaces in file names\\
+... | xargs -0 -t -I \{\} cp \{\} \{\}.bak & Substitute \texttt{\{\}} and trace each command (\texttt{-p} prompts)\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} always pass \texttt{-i ''} or \texttt{-i.bak} to \texttt{sed}; single-quote \texttt{awk '...'} programs; pair \texttt{find -print0} with \texttt{xargs -0}.
+\end{cheatsheet}

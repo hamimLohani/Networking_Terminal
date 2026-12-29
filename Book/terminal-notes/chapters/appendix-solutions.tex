@@ -1,0 +1,1578 @@
+%% ============================================================
+%% Appendix A: Exercise Solutions and Explanations
+%% ============================================================
+\chapter{Exercise Solutions}
+\label{app:solutions}
+
+Every solution below assumes you have run the setup block given in that exercise (inside \texttt{\textasciitilde/terminal-practice}), so your real files remain untouched. Click the back-arrow beneath any heading to jump straight back to the exercise statement.
+
+%% ============================================================
+\section{Chapter 1 Solutions: Terminal and Shell Basics}
+
+\solution{c1e1}{Who and where am I?}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch01
+$ whoami                      # (a) current user name
+$ pwd                         # (b) absolute path of current directory
+$ echo "$SHELL"               # (c) login shell path (normally /bin/zsh)
+$ sw_vers -productVersion     # (d) macOS version number only
+$ uname -m                    # (e) CPU architecture: arm64 or x86_64
+\end{lstlisting}
+\textbf{Explanation:} \texttt{whoami} queries your effective user account; \texttt{pwd} prints the shell's working directory; \texttt{\$SHELL} holds your configured login shell; \texttt{sw\_vers -productVersion} omits the \texttt{ProductVersion:} label so scripts get just the version string; and \texttt{uname -m} prints \texttt{arm64} on Apple silicon or \texttt{x86\_64} on Intel Macs.
+
+\solution{c1e2}{Dates in different formats}
+\begin{lstlisting}
+$ date +%Y-%m-%d              # (a) ISO 8601 date, e.g. 2026-12-29 (or +%F)
+$ date +%H:%M                 # (b) 24-hour hours and minutes, e.g. 18:05
+$ date -u                     # (c) current date and time in UTC
+$ date -v+7d +%A              # (d) full weekday name 7 days from today (BSD date)
+\end{lstlisting}
+\textbf{Explanation:} Format specifiers after \texttt{+} come from \texttt{strftime(3)} (\texttt{man strftime}). On macOS BSD \texttt{date}, relative offsets use \texttt{-v+7d} (plus seven days), whereas GNU/Linux uses \texttt{date -d "+7 days" +\%A}.
+
+\solution{c1e3}{Reading a man page}
+From \texttt{man ls}: (a) \texttt{-t} sorts by modification time (newest first); (b) \texttt{-S} sorts by file size (largest first); (c) \texttt{-r} reverses the sort order; (d) \texttt{-h} prints human-readable unit suffixes (\texttt{B}, \texttt{K}, \texttt{M}, \texttt{G}) when paired with \texttt{-l}. Combining long format, human sizes and largest-first sorting on your home folder:
+\begin{lstlisting}
+$ ls -lhS ~
+\end{lstlisting}
+\textbf{Explanation:} Short single-letter flags without arguments can be bundled in any order after one dash (\texttt{-lhS} equals \texttt{-l -h -S}), and options come \emph{before} the target argument \texttt{\textasciitilde}.
+
+\solution{c1e4}{Classify commands}
+\begin{lstlisting}
+$ type -a cd pwd echo printf for git run-help
+\end{lstlisting}
+\textbf{Explanation:} Using \texttt{type -a} reveals \emph{every} definition in zsh's priority order:
+\begin{itemize}
+  \item \texttt{cd}, \texttt{pwd}, \texttt{echo}, \texttt{printf}: each is \emph{both} a \textbf{shell builtin} and an external executable (\texttt{/usr/bin/cd}, \texttt{/bin/pwd}, \texttt{/bin/echo}, \texttt{/usr/bin/printf}). When you type the bare name, the \textbf{shell builtin wins} because builtins outrank \texttt{PATH} binaries (use \texttt{command printf ...} or \texttt{/usr/bin/printf} to force the external binary).
+  \item \texttt{for}: a \textbf{reserved word} (part of the shell grammar; outranks even aliases and builtins).
+  \item \texttt{git}: an \textbf{external program} (e.g. \texttt{/opt/homebrew/bin/git} and/or \texttt{/usr/bin/git}; the first match on \texttt{PATH} runs).
+  \item \texttt{run-help}: by default in a fresh zsh session, an \textbf{alias for \texttt{man}} (until you \texttt{unalias run-help \&\& autoload -Uz run-help}, after which it becomes an autoloaded \textbf{shell function}).
+\end{itemize}
+
+\solution{c1e5}{History detective}
+\begin{lstlisting}
+$ fc -l -5                    # (a) list the last 5 history entries (or: history -5)
+$ !103                        # (b) replace 103 with the actual entry number shown for date +%H:%M
+$ !echo                       # (c) re-runs the most recent command starting with "echo" ("echo second")
+\end{lstlisting}
+For (d), press \key{Ctrl}+\key{R}, type \texttt{uname}, verify \texttt{uname -m} appears on the prompt line, and press \key{Return}.
+\textbf{Explanation:} \texttt{fc -l -5} works identically in zsh and bash; \texttt{!N} expands entry \texttt{N}; \texttt{!prefix} searches backward for the newest entry starting with \texttt{prefix}; and \key{Ctrl}+\key{R} performs incremental reverse substring search so you see the match before executing it.
+
+\solution{c1e6}{Different help sources}
+\begin{lstlisting}
+$ man -f grep                 # (a) shows grep(1) -> section 1 (User Commands)
+$ grep --help                 # (c) works on macOS BSD grep! Prints usage summary
+$ grep --version              # (c)-(d) prints: grep (BSD grep, GNU compatible) 2.6.0-FreeBSD
+\end{lstlisting}
+\textbf{Explanation:} (a) Section \texttt{1}. (b) Inside \texttt{man grep}, \texttt{-n} (\texttt{--line-number}) prefixes 1-based line numbers and \texttt{-i} (\texttt{--ignore-case}) performs case-insensitive matching. (c)--(d) Unlike older BSD tools such as \texttt{ls} or \texttt{sed}, macOS's \texttt{grep} was written to accept GNU-compatible \texttt{--help} and \texttt{--version} flags, and its version string explicitly identifies it as \textbf{BSD grep} (FreeBSD origin, GNU-compatible flags except \texttt{-P}).
+
+\solution{c1e7}{BSD vs GNU translation}
+\begin{lstlisting}
+$ date -v+1d +%F                              # replaces: date -d "tomorrow" +%F
+$ man ls                                      # replaces: ls --help (BSD ls rejects --help)
+$ date -j -f "%Y-%m-%d" "2027-03-01" +%A      # replaces: date -d "2027-03-01" +%A
+\end{lstlisting}
+\textbf{Explanation:} On macOS, \texttt{date -d ...} fails with \texttt{date: illegal option -- d}, and \texttt{ls --help} prints \texttt{unrecognized option} followed by a terse synopsis line. BSD \texttt{date} uses \texttt{-v+1d} for relative arithmetic, and \texttt{-j} (``do not try to set the system clock!'') combined with \texttt{-f "\%Y-\%m-\%d"} to parse an arbitrary input date string and reformat it as \texttt{+\%A} (\texttt{Monday}).
+
+\solution{c1e8}{Real-world scenario: first day at an internship}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch01
+$ : > environment.txt
+$ echo "User:         $(whoami)" >> environment.txt
+$ echo "macOS:        $(sw_vers -productVersion)" >> environment.txt
+$ echo "Architecture: $(uname -m)" >> environment.txt
+$ echo "Login shell:  $SHELL" >> environment.txt
+$ echo "zsh version:  $(zsh --version)" >> environment.txt
+$ echo "Git version:  $(git --version 2>/dev/null || echo 'not installed')" >> environment.txt
+$ echo "python3 path: $(command -v python3 || echo 'not found')" >> environment.txt
+$ cat environment.txt
+\end{lstlisting}
+\textbf{Explanation:} \texttt{: > environment.txt} truncates or creates an empty file first so re-running the commands does not double the lines. Each \texttt{\$(...)} captures a command's output, \texttt{|| echo 'not installed'} gracefully handles a machine without Xcode Command Line Tools, and \texttt{command -v python3} (or \texttt{whence -p python3} in zsh; note that \texttt{type -p} in zsh adds \texttt{"python3 is "}) prints the exact first \texttt{python3} executable on \texttt{PATH}.
+
+%% ============================================================
+\section{Chapter 2 Solutions: Navigation and File Management}
+
+\solution{c2e1}{Find your way around}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex
+$ cd e1/alpha/beta/gamma                      # (a) enter gamma in one step
+$ cd ../../../delta                           # (b) up 3 levels (beta -> alpha -> e1), down into delta
+$ cd -                                        # (c) jump back to previous directory (gamma)
+$ cd                                          # (d) shortest command to go to ~
+$ (cd ~/terminal-practice/ch02-ex/e1/alpha/beta && pwd)   # (e) print absolute path without moving current shell
+\end{lstlisting}
+\textbf{Explanation:} Each \texttt{..} climbs one parent level; \texttt{cd -} swaps between the current and previous directory (\texttt{\$OLDPWD}); bare \texttt{cd} defaults to \texttt{\$HOME}; and running \texttt{cd ... \&\& pwd} inside parentheses \texttt{( ... )} runs in a subshell (or you can run \texttt{realpath \textasciitilde/terminal-practice/ch02-ex/e1/alpha/beta} on modern macOS) without changing your shell's working directory.
+
+\solution{c2e2}{Build a project skeleton}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e2/webshop/{src,tests,docs}
+$ cd ~/terminal-practice/ch02-ex/e2
+$ touch webshop/README.md webshop/src/{app,cart}.js webshop/tests/app.test.js
+$ ls -R webshop
+\end{lstlisting}
+\textbf{Explanation:} Brace expansion turns \texttt{webshop/\{src,tests,docs\}} into three directory paths for \texttt{mkdir -p}, and \texttt{webshop/src/\{app,cart\}.js} into \texttt{webshop/src/app.js} and \texttt{webshop/src/cart.js} for \texttt{touch}.
+
+\solution{c2e3}{Listing like a pro}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e3
+$ ls -lA                      # (a) hidden files included, . and .. excluded
+$ ls -lhS                     # (b) human-readable sizes, largest first
+$ ls -ltr                     # (c) sort by mtime (-t), reversed (-r) -> oldest first
+$ ls -l old.txt               # (d) long-format line for old.txt only
+\end{lstlisting}
+\textbf{Explanation:} \texttt{-A} (``almost all'') omits the noisy \texttt{.} and \texttt{..} entries that \texttt{-a} includes; \texttt{-S} sorts descending by size; and because \texttt{-t} puts newest files first, adding \texttt{-r} puts oldest files first (so newest files sit right above your prompt when a directory has hundreds of entries!).
+
+\solution{c2e4}{Copy, rename and the trailing slash}
+\begin{warningbox}[Warning: \texttt{cp} and \texttt{mv} overwrite without \texttt{-n} or \texttt{-i}]
+Pass \texttt{-n} (no-clobber) when renaming so an existing target file can never be silently replaced.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e4
+$ cp -R source copy1          # (a) no trailing slash on source -> creates copy1/source/a.txt
+$ cp -R source/ copy2         # (b) trailing slash on source/ -> copies contents -> copy2/a.txt
+$ mv -n copy2/a.txt copy2/alpha.txt   # (c) safe rename, never overwrites
+$ cp -R source copy3          # (d) 1st run: copy3 doesn't exist -> creates copy3/a.txt
+$ cp -R source copy3          # (d) 2nd run: copy3 NOW exists -> creates nested copy3/source/a.txt!
+\end{lstlisting}
+\textbf{Explanation:} On macOS BSD \texttt{cp -R}, \texttt{source/} (with trailing slash) copies the \emph{contents} of \texttt{source}, whereas \texttt{source} copies the directory itself. In (d), the first call creates \texttt{copy3} as a clone of \texttt{source}, while the second call sees an \emph{existing} directory \texttt{copy3} and nests \texttt{source} inside it --- a classic scripting trap!
+
+\solution{c2e5}{Glob practice}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e5
+$ echo *.pdf                          # (a) all PDFs
+$ echo report-2026*.pdf               # (b) both 2026 reports
+$ echo img00[12].png                  # (c) or: echo img00?.png (excludes img010.png!)
+$ echo *.[pP][nN][gG]                 # (d) matches both .png and .PNG regardless of filename case
+$ echo [!a-z]*                        # (e) files not starting with a lowercase letter (IMG003.PNG Notes-old.md)
+\end{lstlisting}
+\textbf{Explanation:} Character ranges \texttt{[pP][nN][gG]} work portably in both zsh and bash to match case-insensitively (in zsh you can also enable \texttt{(\#i)*.png} with \texttt{setopt EXTENDED\_GLOB}), and \texttt{[!a-z]*} negates lowercase ASCII initial letters.
+
+\solution{c2e6}{Symbolic links}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e6
+$ ln -s ../configs/dev.conf app/current.conf          # (a) relative to app/!
+$ ls -l app/current.conf && cat app/current.conf      # (b) shows -> ../configs/dev.conf and port=8080
+$ ln -sf ../configs/prod.conf app/current.conf        # (c) atomically repoint link to prod.conf
+\end{lstlisting}
+\textbf{Explanation:} (a) A relative symlink target is resolved from the directory \emph{containing the link} (\texttt{app/}), so \texttt{../configs/dev.conf} climbs out of \texttt{app/} into \texttt{e6/} and enters \texttt{configs/}. (c) \texttt{ln -sf} replaces the existing file symlink (add \texttt{-h} whenever the link points to a \emph{directory}). (d) \texttt{rm app/current.conf} deletes \textbf{only the symlink itself}; \texttt{configs/prod.conf} is completely untouched.
+
+\solution{c2e7}{Disk usage investigation}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e7
+$ du -sh .                            # (a) human-readable total of e7
+$ du -sh */ | sort -hr                # (b) top-level directories, largest to smallest
+$ stat -f '%z' videos/clip.mov        # (c) macOS exact size in bytes (2000000)
+\end{lstlisting}
+\textbf{Explanation:} (b) \texttt{sort -hr} sorts human-readable units (\texttt{M} above \texttt{K}) in reverse order. (c) On GNU/Linux, the equivalent of \texttt{stat -f '\%z'} is \texttt{stat -c '\%s' videos/clip.mov}. (d) File systems allocate storage in fixed \textbf{blocks} (typically 4,096 bytes = \texttt{4.0K} on APFS), so a 1,000-byte file still consumes one full 4\,KiB allocation block on disk.
+
+\solution{c2e8}{Real-world scenario: tidy a messy Downloads folder}
+\begin{warningbox}[Warning: preview batch moves with \texttt{echo} and protect files with \texttt{mv -n}]
+Always verify glob expansions with \texttt{echo} and pass \texttt{-n} so duplicate filenames never overwrite one another.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e8/Downloads
+$ mkdir -p {Documents,Images,Installers,Other}
+$ echo mv -n *.pdf *.csv *.xlsx Documents/
+$ mv -n *.pdf *.csv *.xlsx Documents/
+$ echo mv -n *.jpg *.png Images/
+$ mv -n *.jpg *.png Images/
+$ echo mv -n *.dmg *.pkg Installers/
+$ mv -n *.dmg *.pkg Installers/
+$ echo mv -n *.* Other/
+$ mv -n *.* Other/
+$ ls -R
+\end{lstlisting}
+\textbf{Explanation:} Notice how \texttt{*.png} handles \texttt{"Screen Shot 2026-12-01.png"} automatically! Why? Because the shell expands globs \emph{after} splitting words on spaces, passing \texttt{Screen Shot 2026-12-01.png} as a single intact argument to \texttt{mv}. Finally, because directories \texttt{Documents}, \texttt{Images}, \texttt{Installers} and \texttt{Other} contain no dot, \texttt{mv -n *.* Other/} cleanly sweeps up the remaining files (\texttt{song.mp3} and \texttt{archive.zip}) without trying to move the folders into \texttt{Other/}!
+
+%% ============================================================
+\section{Chapter 3 Solutions: Viewing, Searching and Finding}
+
+\solution{c3e1}{Heads, tails and counts}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ head -n 4 server.log                # (a) first 4 lines
+$ tail -n 1 numbers.txt               # (b) last line (200)
+$ tail -n +196 numbers.txt            # (c) lines 196..200 inclusive
+$ wc src/app.py                       # (d) lines, words, bytes (10, 29, 217)
+$ wc -l src/*.py                      # (e) line count per .py file + total
+\end{lstlisting}
+\textbf{Explanation:} \texttt{tail -n 5} counts backward from the end, whereas \texttt{tail -n +196} (with a leading \texttt{+}) starts at line 196 from the top. Passing multiple files to \texttt{wc -l} prints each file's count and an automatic \texttt{total} row.
+
+\solution{c3e2}{Driving less}
+Launch with \texttt{less -N numbers.txt}, then press:
+(a) \texttt{G} (jump to end); (b) \texttt{100g} (jump to line 100); (c) \texttt{g} (optional, back to top so forward search covers the whole file), then \texttt{/77} \key{Return} (lands on line 77), then \texttt{n} (lands on line 177); (d) \texttt{\&5} \key{Return} (filters display to lines containing \texttt{5}; type \texttt{\&} \key{Return} to clear filter); (e) \texttt{q} (quit).
+\textbf{Explanation:} Learning \texttt{G}, \texttt{Ng}, \texttt{/pattern}, \texttt{n}/\texttt{N} and \texttt{\&pattern} inside \texttt{less} gives you the exact same navigation superpowers inside \texttt{man} pages and \texttt{git log}.
+
+\solution{c3e3}{First grep searches}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ grep -F '[auth]' server.log                 # (a) -F treats [auth] literally, not as a char class!
+$ grep -c ' 200 ' server.log                  # (b) 3 requests with HTTP 200
+$ grep -vn ' INFO ' server.log                # (c) non-INFO lines with line numbers
+$ grep -iE 'alice|bob' server.log             # (d) lines mentioning alice or bob in any case
+\end{lstlisting}
+\textbf{Explanation:} In (a), forgetting \texttt{-F} (or forgetting to escape \texttt{\textbackslash[auth\textbackslash]}) is a classic bug: unescaped \texttt{[auth]} matches any single letter \texttt{a}, \texttt{u}, \texttt{t} or \texttt{h}! In (b), spaces around \texttt{' 200 '} avoid matching \texttt{2300ms} or timestamps.
+
+\solution{c3e4}{Extract with regular expressions}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' contacts.txt   # (a)
+$ grep -vE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' contacts.txt   # (b)
+$ grep ' ERROR ' server.log | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}'        # (c)
+$ grep -E ' [45][0-9]{2} ' server.log                                      # (d)
+\end{lstlisting}
+\textbf{Explanation:} \texttt{-o} emits \emph{only} the matched substring rather than the whole line, turning \texttt{grep} into an extractor; \texttt{-v} inverts the match to find Carol's missing-email line; and \texttt{' [45][0-9]\{2\} '} matches 3-digit HTTP status codes starting with \texttt{4} or \texttt{5}.
+
+\solution{c3e5}{Search a code base}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ grep -rli 'todo' .                                  # (a) matching filenames only
+$ grep -rni -A 1 --include='*.py' 'todo' .            # (b) .py matches + line numbers + 1 line after
+$ grep -rLi 'todo' docs                               # (c) files in docs WITHOUT 'todo' (-L)
+$ grep -rcE '^(import|from) ' src                     # (d) portable ERE alternation (-E)
+\end{lstlisting}
+\textbf{Explanation:} Remember the pair \texttt{-l} (files \emph{with} matches) and \texttt{-L} (files \emph{without} matches). In (b), \texttt{-A 1} shows the function line right below each \texttt{\# TODO} comment.
+
+\solution{c3e6}{find by attributes}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ find . -type f -size +1M                                    # (a) > 1 MiB (./build/app.bin)
+$ find . -type f -size -1000c ! -empty                        # (b) 1..999 bytes (use c for exact bytes!)
+$ find . -type f -mtime +30                                   # (c) modified > 30 days ago
+$ find build -type d                                          # (d) build and build/cache
+$ find . -path ./build -prune -o -type f -print               # (e) all files skipping ./build
+\end{lstlisting}
+\textbf{Explanation:} In (b), \texttt{c} specifies exact bytes (without \texttt{c}, \texttt{find} uses 512-byte blocks or rounded KiB). In (e), \texttt{-prune} stops \texttt{find} from even descending into \texttt{./build}, and explicit \texttt{-print} on the right side of \texttt{-o} ensures \texttt{./build} itself is not printed.
+
+\solution{c3e7}{find with actions}
+\begin{warningbox}[Warning: always preview \texttt{find} matches before adding \texttt{-delete}]
+Run the exact \texttt{find} filter without \texttt{-delete} first, read every line, and always place \texttt{-delete} at the very end of the command.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ find . -type f -name '*.bin' -exec stat -f '%z %N' {} +     # (a) macOS BSD stat
+# Linux equivalent: find . -type f -name '*.bin' -printf '%s %p\n'
+$ find . -type f \( -name '*.md' -o -name '*.py' \) -mtime -1 -ls   # (b) grouped OR!
+$ touch build/cache/{one,two,three}.tmp                       # (c) create test .tmp files
+$ find build/cache -type f -name '*.tmp'                      # (c) 1. preview!
+$ find build/cache -type f -name '*.tmp' -delete              # (c) 2. delete after verifying
+$ find src -name '*.py' -exec echo "Run:" {} \;               # (d) runs echo ONCE PER FILE
+$ find src -name '*.py' -exec echo "Run:" {} +                # (d) runs echo ONCE WITH ALL FILES
+\end{lstlisting}
+\textbf{Explanation:} In (b), parentheses \texttt{\textbackslash( ... \textbackslash)} are mandatory because implicit AND (\texttt{-mtime -1 -ls}) binds tighter than \texttt{-o}. In (d), \texttt{\textbackslash;} spawns a separate process per file (2 lines), whereas \texttt{+} batches paths into one single invocation (1 line), making \texttt{+} dramatically faster on large trees.
+
+\solution{c3e8}{Real-world scenario: production incident triage}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex/incident/logs
+$ grep -l 'ERROR' *.log                                       # (a) api-2026-12-28.log, worker-2026-12-28.log
+$ grep -c 'ERROR' *.log                                       # (b) 0, 4, and 1 respectively
+$ grep -hE 'WARN|ERROR' *.log | sort | head -n 1              # (c) 2026-12-28 02:55:43 WARN [payments]...
+$ grep 'checkout.*failed' *.log | grep -oE 'order [0-9]+'     # (d) order 1003, order 1004
+$ grep -n -B 1 'ERROR' api-2026-12-28.log                     # (e) each ERROR with 1 preceding line
+\end{lstlisting}
+\textbf{Incident summary:} Payments gateway latency degraded starting at \texttt{2026-12-28 02:55:43} (\texttt{1800ms} warning), escalating to payment gateway timeouts at \texttt{02:58:10} and dead-lettered payment queue job \texttt{77} at \texttt{02:58:30}. As a direct result, checkout failed for orders \texttt{1003} and \texttt{1004}, while non-payment endpoints (\texttt{search}) remained healthy.
+
+%% ============================================================
+\section{Chapter 4 Solutions: Pipes, Redirection, Exit Codes and Quoting}
+
+\solution{c4e1}{Separating output from errors}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e1
+$ cat first.txt missing.txt second.txt > out.txt                      # (a) stdout -> out.txt, stderr on screen
+$ cat first.txt missing.txt second.txt > out.txt 2> err.txt           # (b) separate files
+$ cat first.txt missing.txt second.txt > combined.txt 2>&1            # (c) portable combined redirection
+$ cat first.txt missing.txt second.txt 2> /dev/null                   # (d) stdout on screen, stderr discarded
+\end{lstlisting}
+\textbf{Explanation:} File descriptor \texttt{1} (\texttt{stdout}) and descriptor \texttt{2} (\texttt{stderr}) are independent streams. In (c), \texttt{> combined.txt} points descriptor \texttt{1} at the file first, and \texttt{2>\&1} points descriptor \texttt{2} to the same open file description.
+
+\solution{c4e2}{Quoting quiz}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex
+$ course="SE 101" && students=25
+$ echo 'Welcome to $course ($((students + 5)) seats)'
+Welcome to $course ($((students + 5)) seats)
+$ echo "Welcome to $course ($((students + 5)) seats)"
+Welcome to SE 101 (30 seats)
+$ echo "Price is \$10 in \"$course\""
+Price is $10 in "SE 101"
+$ echo $'Name\tCourse\nAlice\tSE 101'
+Name    Course
+Alice   SE 101
+\end{lstlisting}
+\textbf{Explanation:} Line 1 uses single quotes, keeping every character literal. Line 2 uses double quotes, expanding \texttt{\$course} and arithmetic \texttt{\$((25 + 5))}. Line 3 escapes \texttt{\textbackslash\$} (so \texttt{\$1} is not read as a variable!) and \texttt{\textbackslash"} inside double quotes. Line 4 uses ANSI-C \texttt{\$'...'} quotes to turn \texttt{\textbackslash t} into real tab characters and \texttt{\textbackslash n} into a newline.
+
+\solution{c4e3}{Here-documents for config generation}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e3 && cd ~/terminal-practice/ch04-ex/e3
+$ cat > build-info.txt <<EOF
+Built by: $USER
+Date:     $(date +%Y-%m-%d)
+Path:     $(pwd)
+EOF
+$ cat > template.txt <<'EOF'
+USER_VAR=$USER
+COST=$100
+EOF
+$ cat build-info.txt && cat template.txt
+\end{lstlisting}
+\textbf{Explanation:} Leaving \texttt{<<EOF} unquoted allows variable and command expansion inside the body; quoting \texttt{<<'EOF'} disables all expansion so \texttt{\$USER} and \texttt{\$100} (which unquoted would expand \texttt{\$1} followed by \texttt{00}!) are written verbatim.
+
+\solution{c4e4}{T-junctions with tee}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e4
+$ grep -vx 'zeta' raw.txt | tee filtered.txt | sort | uniq | tee clean.txt | wc -l
+       3
+$ cat filtered.txt
+$ cat clean.txt
+\end{lstlisting}
+\textbf{Explanation:} \texttt{grep -vx 'zeta'} drops lines whose entire text (\texttt{-x}) is \texttt{zeta}; the first \texttt{tee} snapshots the 5 remaining unsorted lines into \texttt{filtered.txt}; \texttt{sort | uniq} deduplicates them into \texttt{alpha}, \texttt{beta}, \texttt{gamma}; the second \texttt{tee} saves those 3 lines into \texttt{clean.txt}; and \texttt{wc -l} prints \texttt{3}.
+
+\solution{c4e5}{Exit codes and safe chaining}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e5
+$ grep -q '^DEBUG=true$' service.env && echo "Debug mode ON" || echo "Debug mode OFF"   # (a)
+$ grep TLS service.env | wc -l                                                          # (b)
+$ echo "overall=$? stages=($pipestatus)"                                                # (b) overall=0 stages=(1 0)
+$ (setopt PIPE_FAIL; grep TLS service.env | wc -l); echo $?                             # (b) prints 1!
+\end{lstlisting}
+\textbf{Explanation:} By default a pipeline's exit code is the exit code of its \emph{last} stage (\texttt{wc -l}, which succeeded in counting 0 lines and exited \texttt{0}). Inspecting \texttt{\$pipestatus} in zsh shows stage 1 (\texttt{grep}) exited \texttt{1}, and enabling \texttt{PIPE\_FAIL} (run inside a subshell here so it does not alter your interactive session unexpectedly) propagates that non-zero exit status out of the pipeline.
+
+\solution{c4e6}{Comparing command outputs without temp files}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e6
+$ diff -u <(ls dir1) <(ls dir2)
+$ diff -u <(cd dir1 && ls *.py) <(cd dir2 && ls *.py)
+\end{lstlisting}
+\textbf{Explanation:} Process substitution \texttt{<(...)} connects each subshell's \texttt{stdout} to a file descriptor path (\texttt{/dev/fd/N}) that \texttt{diff -u} reads just like an ordinary file --- showing \texttt{-b.py} (only in \texttt{dir1}) and \texttt{+d.py} (only in \texttt{dir2}) with zero temporary files left on disk.
+
+\solution{c4e7}{Preventing clobber disasters}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e7
+$ setopt NO_CLOBBER
+$ echo "oops" > important.txt                 # zsh: file exists: important.txt
+$ cat important.txt                           # still 3, 1, 2!
+$ echo "v1" > scratch.txt && echo "v2" >| scratch.txt && cat scratch.txt   # >| forces overwrite
+$ sort -n important.txt > important.txt.tmp && mv important.txt.tmp important.txt
+$ unsetopt NO_CLOBBER
+\end{lstlisting}
+\textbf{Explanation:} With \texttt{NO\_CLOBBER} set, accidental \texttt{>} into an existing file is blocked by zsh before opening the file, while \texttt{>|} overrides the guard explicitly. Writing sorted output to \texttt{important.txt.tmp} and chaining \texttt{\&\& mv ...} guarantees \texttt{important.txt} is replaced atomically \emph{only} if \texttt{sort} succeeded.
+
+\solution{c4e8}{Real-world scenario: nightly test runner wrapper}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex/e8
+$ (setopt PIPE_FAIL; sh run-tests.sh |& tee test-full.log); rc=$?; echo "Exit code: $rc"          # (a)
+$ sh run-tests.sh > results.log 2> warnings.log || echo "FAILED AT $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> failures.log  # (b)
+$ grep '^FAIL ' results.log | pbcopy && pbpaste                                                    # (c)
+\end{lstlisting}
+\textbf{Explanation:} In (a), \texttt{|\&} pipes both \texttt{stdout} and \texttt{stderr} into \texttt{tee}, and \texttt{setopt PIPE\_FAIL} ensures the subshell returns \texttt{sh run-tests.sh}'s exit code (\texttt{1}) rather than \texttt{tee}'s (\texttt{0}), captured immediately in \texttt{rc=\$?}. In (b), \texttt{stdout} and \texttt{stderr} split cleanly into separate logs, and \texttt{||} logs a UTC failure timestamp because the test script exited \texttt{1}.
+
+%% ============================================================
+\section{Chapter 5 Solutions: Text Processing}
+
+\solution{c5e1}{Sorting and frequency tables}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ tail -n +2 orders.csv | sort -t, -k4,4nr                            # (a) by qty descending
+$ tail -n +2 orders.csv | cut -d, -f3 | sort -u                       # (b) books, hardware, software
+$ tail -n +2 orders.csv | cut -d, -f2 | sort | uniq -c | sort -nr     # (c) 3 alice, 2 bob, 1 carol
+$ cut -d' ' -f4 access.log | sort | uniq -c | sort -nr                # (d) 4 200, 1 500, 1 401
+\end{lstlisting}
+\textbf{Explanation:} \texttt{tail -n +2} drops the CSV header row; \texttt{-t, -k4,4nr} isolates column 4 and sorts numerically in reverse; and \texttt{sort | uniq -c | sort -nr} builds a sorted frequency histogram for any column.
+
+\solution{c5e2}{Cutting and translating}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ cut -d, -f1,3 orders.csv | tr ',' ':'                               # (a) id:category
+$ grep -v '^#' /etc/passwd | cut -d: -f7 | sort -u                    # (b) unique shell paths
+$ printf 'one\r\ntwo\r\n' > win.txt && cat -e win.txt                 # (c) shows ^M$ at line ends
+$ tr -d '\r' < win.txt > unix.txt && cat -e unix.txt                  # (c) clean $ line ends
+\end{lstlisting}
+\textbf{Explanation:} On macOS, \texttt{/etc/passwd} begins with a multi-line \texttt{\#} comment banner explaining Open Directory, so \texttt{grep -v '\textasciicircum\#'} removes those lines before \texttt{cut -d: -f7} extracts the login shell field. In (c), \texttt{tr -d '\textbackslash r'} deletes carriage-return bytes cleanly while reading from \texttt{stdin}.
+
+\solution{c5e3}{First sed edits}
+\begin{warningbox}[Warning: \texttt{sed -i} modifies files directly on disk]
+Preview \texttt{sed} expressions on \texttt{stdout} first, and use \texttt{-i.bak} so an untouched backup copy is preserved.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ sed 's/5432/5433/' service.ini                                                      # (a) preview only
+$ sed -n '2,3p' service.ini                                                           # (b) lines 2..3 only
+$ cp service.ini prod.ini
+$ sed -i.bak -e 's/localhost/10.20.0.5/' -e 's/development/production/' prod.ini      # (c) portable in-place edit
+$ diff -u prod.ini.bak prod.ini
+\end{lstlisting}
+\textbf{Explanation:} \texttt{-n} suppresses default line echoing so \texttt{2,3p} prints only lines 2 and 3. Using \texttt{-i.bak} (no space!) works identically on both macOS BSD \texttt{sed} and Linux GNU \texttt{sed}.
+
+\solution{c5e4}{Regex cleanup and restructuring with sed}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ sed -E -e 's|^http://|https://|' -e 's/[[:space:]]+$//' urls.txt                    # (a)
+$ sed -E 's|/v1/users/([0-9]+)|/v2/accounts/\1|' urls.txt                             # (b)
+$ sed -E 's|^https?://([^/]+)/.*|\1|' urls.txt                                        # (c)
+\end{lstlisting}
+\textbf{Explanation:} Choosing \texttt{|} as the \texttt{s|||} delimiter avoids ``leaning toothpick syndrome'' (\texttt{\textbackslash/\textbackslash/}); \texttt{[[:space:]]+\$} matches trailing whitespace portably; and in (c), \texttt{([\textasciicircum/]+)} captures every character between \texttt{://} and the next \texttt{/} (the hostname).
+
+\solution{c5e5}{Column queries and math with awk}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex
+$ awk -F, 'NR > 1 && ($4 * $5) > 75 { printf "%s %s $%.2f\n", $1, $2, $4 * $5 }' orders.csv     # (a)
+$ awk '{ sum += ($5 + 0) } END { printf "Average: %.1f ms\n", sum / NR }' access.log            # (b) 74.0 ms
+$ target="alice"
+$ awk -F, -v who="$target" 'NR > 1 && $2 == who { s += $4 * $5 } END { printf "$%.2f\n", s }' orders.csv  # (c) $138.00
+\end{lstlisting}
+\textbf{Explanation:} In (b), \texttt{awk} parses the leading numeric prefix of \texttt{"18ms"} when used in arithmetic (\texttt{\$5 + 0}), summing $18+42+25+310+12+37 = 444$\,ms across 6 requests ($74.0$\,ms). In (c), \texttt{-v who="\$target"} passes the shell variable cleanly without breaking single quotes around the \texttt{awk} script ($31.00 + 22.00 + 85.00 = \$138.00$).
+
+\solution{c5e6}{Safe batch operations with xargs}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex/e6
+$ find . -name '*.md' | xargs wc -l                           # (a) FAILS: splits "./lecture" and "01.md"!
+$ find . -name '*.md' -print0 | xargs -0 wc -l                # (a) FIXED: NUL-delimited paths
+$ find . -name '*.md' -print0 | xargs -0 -I {} echo cp {} {}.bak   # (b) 1. preview
+$ find . -name '*.md' -print0 | xargs -0 -t -I {} cp {} {}.bak     # (b) 2. trace & execute
+\end{lstlisting}
+\textbf{Explanation:} Plain \texttt{xargs} treats spaces as argument separators, turning \texttt{./lecture 01.md} into two bogus filenames. Pairing \texttt{find -print0} with \texttt{xargs -0} separates paths exclusively on NUL (\texttt{\textbackslash0}) bytes, which are illegal inside Unix filenames.
+
+\solution{c5e7}{Joining pipelines: disk and code audit}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex/e7
+$ find pkg -type f -name '*.py' -print0 | xargs -0 -I {} wc -l {} | sort -nr          # (a) per-file sorted
+$ find pkg -type f -name '*.py' -print0 | xargs -0 wc -l | awk '$2 != \"total\" { s += $1 } END { print s + 0 }'  # (b) 13
+\end{lstlisting}
+\textbf{Explanation:} In (a), running \texttt{wc -l} once per file via \texttt{-I \{\}} avoids \texttt{wc}'s multi-file \texttt{total} footer line so \texttt{sort -nr} ranks purely the files (\texttt{charge.py} 7, \texttt{login.py} 4, \texttt{token.py} 2, \texttt{extra helper.py} 0). Alternatively, \texttt{find pkg -type f -name '*.py' -print0 | xargs -0 wc -l | grep -v ' total\$' | sort -nr} runs way fewer processes; and summing counts across giant repositories scales cleanly via \texttt{find pkg -type f -name '*.py' -exec cat \{\} + | wc -l}.
+
+\solution{c5e8}{Real-world scenario: API SLA \& error report}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex/e8
+$ tail -n +2 gateway.tsv | cut -f2 | sort | uniq -c | sort -nr                        # (a) top IPs
+$ awk -F'\t' 'NR > 1 && $6 > 500 { printf "%s %s (%s) %sms\n", $1, $4, $5, $6 }' gateway.tsv   # (b) SLA breaches
+$ awk -F'\t' '
+    NR > 1 {
+      n[$4] += 1
+      ms[$4] += $6
+      if ($5 >= 500) err[$4] += 1
+    }
+    END {
+      for (ep in n)
+        printf "%-15s reqs=%d  5xx=%d  avg=%.1fms\n", ep, n[ep], err[ep] + 0, ms[ep] / n[ep]
+    }
+  ' gateway.tsv | sort                                                                # (c) summary table
+\end{lstlisting}
+\textbf{Explanation:} Because \texttt{cut}'s default delimiter is already TAB, \texttt{cut -f2} needs no \texttt{-d} flag! In (c), \texttt{err[ep] + 0} turns unset array entries into \texttt{0} instead of empty strings, yielding \texttt{/v1/cart} (1 req, 0 5xx, 15.0ms), \texttt{/v1/checkout} (4 reqs, 2 5xx, 1013.8ms), and \texttt{/v1/products} (3 reqs, 0 5xx, 22.0ms).
+
+%% ============================================================
+\section{Chapter 6 Solutions: Permissions, Users and Processes}
+
+\solution{c6e1}{Decode and encode permissions}
+(a) \texttt{-rwxr-x---} $= \mathbf{750}$; \texttt{drwxr-xr-x} $= \mathbf{755}$; \texttt{-rw-------} $= \mathbf{600}$.
+(b) \texttt{750} $= \texttt{rwxr-x---}$; \texttt{640} $= \texttt{rw-r-----}$; \texttt{644} $= \texttt{rw-r--r--}$.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e1 && cd ~/terminal-practice/ch06-ex/e1
+$ touch run.sh config.yml id_key
+$ chmod 755 run.sh && chmod 644 config.yml && chmod 600 id_key
+$ stat -f "%Lp %Sp %N" run.sh config.yml id_key
+\end{lstlisting}
+\textbf{Explanation:} On macOS BSD \texttt{stat}, \texttt{\%Lp} prints the low octal permission bits (\texttt{755}, \texttt{644}, \texttt{600}) and \texttt{\%Sp} prints the symbolic form.
+
+\solution{c6e2}{Directory permission puzzle}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch06-ex/e2
+$ chmod 644 box
+$ ls box                      # works! (r bit lets you read directory entry names: prints note.txt)
+$ ls -l box                   # FAILS / prints ??? or Permission denied (needs x bit to stat box/note.txt!)
+$ cd box                      # FAILS: permission denied (no x bit to enter directory)
+$ cat box/note.txt            # FAILS: permission denied (no x bit to traverse box/)
+$ chmod 111 box
+$ ls box                      # FAILS: permission denied (no r bit to list names in box)
+$ cat box/note.txt            # WORKS! Prints "treasure" (x bit allows traversal when you ALREADY know the filename!)
+$ chmod 755 box               # restore normal permissions
+\end{lstlisting}
+\textbf{Explanation:} On a directory, \texttt{r} grants permission to \emph{enumerate names}, while \texttt{x} grants permission to \emph{traverse through the directory} to reach inodes inside!
+
+\solution{c6e3}{Make a script runnable}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e3 && cd ~/terminal-practice/ch06-ex/e3
+$ cat > whoami-report.sh <<'EOF'
+#!/bin/sh
+echo "User:  $(id -un) (UID $(id -u))"
+echo "Umask: $(umask)"
+EOF
+$ ./whoami-report.sh          # zsh: permission denied: ./whoami-report.sh
+$ chmod u+x whoami-report.sh
+$ ./whoami-report.sh
+\end{lstlisting}
+\textbf{Explanation:} New files inherit $666 - \text{umask} = \texttt{644}$ (no execute bits). Adding \texttt{u+x} sets \texttt{744}, allowing the kernel to read the \texttt{\#!/bin/sh} interpreter line and execute the script.
+
+\solution{c6e4}{Repair a broken project tree with capital X}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch06-ex/e4
+$ chmod -R a-x app
+$ chmod -R u=rwX,go=rX app
+$ chmod u+x,go+x app/scripts/deploy.sh
+$ ls -lR app
+\end{lstlisting}
+\textbf{Explanation:} Because \texttt{chmod -R 777} had falsely marked \emph{every} file executable, \texttt{u=rwX} alone would have kept \texttt{x} on \texttt{README.md} (remember capital \texttt{X} grants execute on directories \emph{and} on files that already have an \texttt{x} bit!). Stripping \texttt{a-x} first clears \texttt{x} everywhere, \texttt{u=rwX,go=rX} immediately restores \texttt{755} on every directory and \texttt{644} on every regular file, and line 4 marks \texttt{deploy.sh} \texttt{755}.
+
+\solution{c6e5}{Job control choreography}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch06-ex
+$ sleep 180 &
+$ sleep 240 &
+$ jobs -l                     # lists [1] <PID1> running sleep 180, [2] + <PID2> running sleep 240
+$ fg %2                       # brings sleep 240 to foreground; press Ctrl-Z to suspend it
+$ bg %2                       # resumes sleep 240 in background
+$ kill %1 %2                  # sends polite SIGTERM to both jobs
+$ jobs                        # confirms no jobs remain
+\end{lstlisting}
+\textbf{Explanation:} Shell job numbers (\texttt{\%1}, \texttt{\%2}) save you from typing 5-digit PIDs when controlling background processes launched from your current terminal tab.
+
+\solution{c6e6}{BSD vs GNU process monitoring}
+\begin{lstlisting}
+$ ps aux -m | head -n 7 | awk '{ print $2, $3, $4, $11 }'             # (a) or: ps -axm -o pid,%cpu,%mem,comm | head -n 7
+# (b) Linux: ps -eo pid,%cpu,%mem,comm --sort=-%mem | head -n 7  (--sort is GNU-only; rejected by BSD ps!)
+$ top -l 2 -o cpu -n 5 | tail -n 18 > ~/terminal-practice/ch06-ex/top-snap.txt   # (c) macOS snapshot
+# (c) Linux uses: top -b -n 1 (-b batch flag is rejected by macOS top!)
+\end{lstlisting}
+\textbf{Explanation:} BSD \texttt{ps} sorts by memory with \texttt{-m} and by CPU with \texttt{-r}. In macOS \texttt{top}, \texttt{-l 2} captures two samples so instantaneous CPU deltas are accurate, while Linux \texttt{top} uses \texttt{-b} (batch mode).
+
+\solution{c6e7}{Graceful shutdown with signal trapping}
+\begin{warningbox}[Warning: reserve \texttt{kill -9} strictly for unresponsive processes]
+Always verify the exact PID of \texttt{./worker.sh} before running \texttt{kill -9}.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch06-ex/e7
+$ ./worker.sh & pid=$!
+$ ls -l worker.lock && kill "$pid" && sleep 0.2
+$ ls -l worker.lock 2>&1; cat worker.log      # worker.lock is GONE; worker.log ends with "Cleaned up lock!"
+$ ./worker.sh & pid=$!
+$ sleep 0.2 && kill -9 "$pid" && sleep 0.2
+$ ls -l worker.lock; cat worker.log           # worker.lock STILL EXISTS! Trap never ran!
+$ rm -f worker.lock
+\end{lstlisting}
+\textbf{Explanation:} \texttt{SIGTERM} (\texttt{kill "\$pid"}) is delivered to the process so its \texttt{trap} handler deletes \texttt{worker.lock} and flushes logs cleanly. \texttt{SIGKILL} (\texttt{kill -9}) cannot be caught or trapped by any program: the kernel terminates the process on the spot, leaving stale lock files and half-written state behind.
+
+\solution{c6e8}{Real-world scenario: ``Address already in use'' \& leaked credentials}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch06-ex/e8
+$ python3 -m http.server 8910                 # (a) OSError: [Errno 48] Address already in use
+$ lsof -i :8910                               # (b) reveals Python PID listening on *:8910
+$ pid="$(lsof -ti :8910)"
+$ ps -p "$pid" -o pid,ppid,command
+$ kill "$pid" && sleep 0.3 && lsof -i :8910   # empty output confirms port 8910 is now free!
+$ chmod 700 keys && chmod 600 keys/deploy_ed25519
+$ stat -f "%Lp %N" keys keys/deploy_ed25519   # (c) prints: 700 keys  and  600 keys/deploy_ed25519
+\end{lstlisting}
+\textbf{Explanation:} \texttt{lsof -ti :8910} (\texttt{-t} = terse, PIDs only!) is a huge time-saver on macOS when scripting port checks, though you should always inspect \texttt{lsof -i :8910} and \texttt{ps -p} interactively before killing a process. Locking down the directory to \texttt{700} and private key to \texttt{600} satisfies OpenSSH's strict permission check.
+
+%% ============================================================
+\section{Chapter 7 Solutions: Networking and Remote Work}
+
+\solution{c7e1}{Local network orientation}
+\begin{lstlisting}
+$ ping -c 3 127.0.0.1                         # (a) 3 packets to loopback, then exit
+$ ipconfig getifaddr en0                      # (b) Wi-Fi IPv4 on macOS (replaces Linux: ip addr / hostname -I)
+$ dig +short A github.com                     # (c) IPv4 A record(s) only
+\end{lstlisting}
+\textbf{Explanation:} Without \texttt{-c 3}, Unix \texttt{ping} loops until interrupted. \texttt{ipconfig getifaddr en0} queries macOS's configuration daemon directly for a clean, script-friendly IP string.
+
+\solution{c7e2}{Inspecting HTTP with curl}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch07-ex/e2
+$ curl -I -sS 'http://127.0.0.1:8190/api.json'                        # (a) HEAD request: headers only
+$ curl -fsSo saved.json 'http://127.0.0.1:8190/api.json'              # (b) silent + show errors + save
+$ curl -sS 'http://127.0.0.1:8190/nope.json' >/dev/null; echo $?      # (c) prints 0 despite 404!
+$ curl -fsS 'http://127.0.0.1:8190/nope.json'; echo $?                # (c) prints curl: (22) ... and 22!
+$ kill "$(lsof -ti :8190)"
+\end{lstlisting}
+\textbf{Explanation:} By default \texttt{curl} considers receiving \emph{any} valid HTTP response (even a 404 or 500 error page!) a successful network transfer (\texttt{exit 0}). Always include \texttt{-f} (\texttt{--fail}) in scripts so HTTP errors trigger non-zero exit codes.
+
+\solution{c7e3}{Practice SSH key pair and permissions}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e3 && cd ~/terminal-practice/ch07-ex/e3
+$ ssh-keygen -t ed25519 -C "deploy@course" -f ./deploy_key -N ""
+$ stat -f "%Lp %N" deploy_key deploy_key.pub          # 600 deploy_key, 644 deploy_key.pub
+$ ssh-keygen -lf deploy_key.pub                       # 256 SHA256:... deploy@course (ED25519)
+\end{lstlisting}
+\textbf{Explanation:} \texttt{ssh-keygen} enforces \texttt{600} on private keys at creation time, and \texttt{ssh-keygen -lf} computes the exact SHA256 fingerprint displayed by GitHub or remote servers so you can verify key identity safely.
+
+\solution{c7e4}{Portable macOS + Linux SSH config}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e4 && cd ~/terminal-practice/ch07-ex/e4
+$ cat > ssh_config_sample <<'EOF'
+IgnoreUnknown UseKeychain
+Host *
+    AddKeysToAgent yes
+    UseKeychain yes
+
+Host prod-api
+    HostName 198.51.100.24
+    User ubuntu
+    Port 22022
+    IdentityFile ~/.ssh/prod_ed25519
+EOF
+$ chmod 600 ssh_config_sample
+# (c) Port forward tunnel (no remote shell):
+#     ssh -N -L 15432:db.internal:5432 prod-api
+# (c) Upload with config alias:    scp release.tar.gz prod-api:/tmp/
+# (c) Upload without config alias: scp -P 22022 -i ~/.ssh/prod_ed25519 release.tar.gz ubuntu@198.51.100.24:/tmp/
+\end{lstlisting}
+\textbf{Explanation:} \texttt{IgnoreUnknown UseKeychain} prevents Linux OpenSSH from rejecting Apple's \texttt{UseKeychain} directive, and defining \texttt{Port 22022} inside \texttt{Host prod-api} eliminates the \texttt{ssh -p} vs \texttt{scp -P} flag mismatch forever.
+
+\solution{c7e5}{Trailing slashes and exclusions with rsync}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch07-ex/e5
+$ rsync -av project out-a/                            # (a) creates out-a/project/src/main.ts
+$ rsync -av project/ out-b/                           # (a) creates out-b/src/main.ts
+$ find out-a out-b
+$ mkdir -p clean-deploy
+$ rsync -avn --exclude='.git' --exclude='.DS_Store' project/ clean-deploy/    # (b) 1. dry run!
+$ rsync -av  --exclude='.git' --exclude='.DS_Store' project/ clean-deploy/    # (b) 2. real sync
+\end{lstlisting}
+\textbf{Explanation:} No trailing slash (\texttt{project}) means ``copy this folder into the destination''; a trailing slash (\texttt{project/}) means ``copy the contents inside this folder into the destination''.
+
+\solution{c7e6}{Safe mirroring with \texttt{rsync --delete}}
+\begin{warningbox}[Warning: always run \texttt{rsync -n --delete} before removing \texttt{-n}]
+Verify every \texttt{deleting ...} line in the dry-run output to be 100\% certain your source and destination paths are right.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch07-ex/e5
+$ echo "helper" > project/src/helper.ts && rm project/dist/app.js && touch clean-deploy/stale.txt
+$ rsync -av --exclude='.git' --exclude='.DS_Store' project/ clean-deploy/     # (b) stale.txt & dist/app.js REMAIN!
+$ rsync -avn --delete --exclude='.git' --exclude='.DS_Store' project/ clean-deploy/  # (c) 1. preview deletions!
+$ rsync -av  --delete --exclude='.git' --exclude='.DS_Store' project/ clean-deploy/  # (c) 2. execute mirror
+\end{lstlisting}
+\textbf{Explanation:} By default \texttt{rsync} only adds and updates files; it never deletes files from the destination unless \texttt{--delete} is explicitly requested.
+
+\solution{c7e7}{Testing a custom HTTP echo server with curl}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch07-ex/e7
+$ curl -i -sS 'http://127.0.0.1:8199/old'             # (a) HTTP/1.0 302 Found + Location: /new?ok=1 (empty body)
+$ curl -i -sSL 'http://127.0.0.1:8199/old'            # (a) shows 302 response THEN 200 response from /new?ok=1!
+$ curl -sS 'http://127.0.0.1:8199/search?tag=cli&limit=3'                     # (b) single quotes protect ? and &
+$ curl -i -sS -X POST \
+    -H 'Authorization: Bearer secret-123' \
+    -H 'Content-Type: application/json' \
+    -d '{"sku":"BOOK-1","qty":2}' \
+    'http://127.0.0.1:8199/orders'                                            # (c) 201 Created + echoed auth & body
+$ kill "$(lsof -ti :8199)"
+\end{lstlisting}
+\textbf{Explanation:} \texttt{-i -L} together is awesome for debugging redirects because \texttt{curl} prints the headers of \emph{every} hop in the redirect chain followed by the final body.
+
+\solution{c7e8}{Real-world scenario: zero-surprise static release \& health check}
+\begin{warningbox}[Warning: preview \texttt{rsync --delete} with \texttt{-n} before syncing]
+Always confirm only \texttt{legacy.css} is marked for deletion before running the live deployment sync.
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch07-ex/e8
+$ rsync -avn --delete --exclude='*.map' build/ staging-www/                   # (a) dry run
+$ rsync -av  --delete --exclude='*.map' build/ staging-www/                   # (b) live sync
+$ curl -fsS 'http://127.0.0.1:8205/version.json' | grep -q '"release":"2.0.0"' \
+    && echo "RELEASE 2.0.0 VERIFIED" || echo "ROLLBACK NEEDED"                # (c) prints RELEASE 2.0.0 VERIFIED
+$ curl -fsS 'http://127.0.0.1:8205/app.js.map'                                # (c) fails with (22) 404!
+$ kill "$(lsof -ti :8205)"
+\end{lstlisting}
+\textbf{Explanation:} Excluding \texttt{*.map} keeps debug source maps off public servers, \texttt{--delete} removes obsolete \texttt{legacy.css}, and \texttt{curl -fsS ... | grep -q ...} verifies both HTTP 200 reachability and exact payload version in one pipeline.
+
+%% ============================================================
+\section{Chapter 8 Solutions: Shell Configuration}
+
+\solution{c8e1}{Local vs exported variables}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch08-ex
+$ COURSE="CS204"
+$ zsh -c 'echo "child sees: [$COURSE]"'               # (a) child sees: []
+$ COURSE="one-time" zsh -c 'echo "child sees: [$COURSE]"'   # (b) child sees: [one-time]
+$ printenv COURSE                                     # (b) empty (exit 1)
+$ export COURSE
+$ zsh -c 'echo "child sees: [$COURSE]"'               # (c) child sees: [CS204]
+$ unset COURSE
+\end{lstlisting}
+\textbf{Explanation:} Child processes inherit only the exported environment block, not internal shell variables. Prefixing \texttt{VAR=val cmd} places \texttt{VAR} solely into \texttt{cmd}'s environment.
+
+\solution{c8e2}{Inspecting and deduplicating PATH}
+\begin{lstlisting}
+$ printf '%s\n' $path                                                         # (a) one directory per line
+$ (PATH="/tmp"; ls 2>&1 || true; export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"; ls)  # (b)
+$ (
+    typeset -U path PATH
+    path=("$HOME/terminal-practice/ch08-ex/mybin" $path)
+    path=("$HOME/terminal-practice/ch08-ex/mybin" $path)
+    printf '%s\n' $path | grep -c 'ch08-ex/mybin'                             # (c) prints 1!
+  )
+\end{lstlisting}
+\textbf{Explanation:} Running destructive \texttt{PATH} experiments inside \texttt{( ... )} confines changes to a disposable child subshell. In zsh, \texttt{typeset -U path PATH} enforces uniqueness across the linked \texttt{path} array and \texttt{PATH} string automatically.
+
+\solution{c8e3}{Aliases and bypassing them}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e3 && cd ~/terminal-practice/ch08-ex/e3
+$ (
+    alias cp='cp -iv' mv='mv -iv'
+    echo "v1" > a.txt && echo "old" > b.txt
+    echo n | cp a.txt b.txt                           # triggers overwrite prompt, declines
+    \cp a.txt b.txt                                   # (b) bypasses alias (command cp a.txt b.txt also works)
+    cat b.txt                                         # prints v1
+    type cp                                           # (c) cp is an alias for cp -iv
+    unalias cp mv
+  )
+\end{lstlisting}
+\textbf{Explanation:} Leading backslash (\texttt{\textbackslash cp}) or \texttt{command cp} tells zsh to skip alias expansion for that single invocation.
+
+\solution{c8e4}{Why an alias fails where a function succeeds}
+In \texttt{alias findname='find . -iname "*\$1*"'}, aliases perform \textbf{dumb text replacement at the start of the command}: \texttt{findname readme} expands literally to \texttt{find . -iname "*\$1*" readme}, where \texttt{\$1} is empty (leaving \texttt{"**"}) and \texttt{readme} sits dangling at the end causing a \texttt{find} syntax error! Using a function fixes it cleanly:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e4 && cd ~/terminal-practice/ch08-ex/e4
+$ findname() {
+    local pat="${1:?usage: findname SUBSTRING}"
+    find . -iname "*${pat}*"
+  }
+$ touch README.md my-readme.txt other.py
+$ findname readme
+./README.md
+./my-readme.txt
+\end{lstlisting}
+
+\solution{c8e5}{Three developer workflow functions}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e5 && cd ~/terminal-practice/ch08-ex/e5
+$ cat > functions.zsh <<'EOF'
+bak() {
+    local f="${1:?usage: bak FILE}"
+    cp -pv -- "$f" "${f}.$(date +%Y%m%d-%H%M%S).bak"
+}
+
+up() {
+    local n="${1:-1}"
+    local target=""
+    while (( n > 0 )); do
+        target="../$target"
+        (( n -= 1 ))
+    done
+    cd -- "${target:-.}"
+}
+
+serve() {
+    python3 -m http.server --bind 127.0.0.1 "${1:-8000}"
+}
+EOF
+$ source ./functions.zsh
+$ echo "hello" > demo.txt && bak demo.txt && ls demo.txt*
+$ mkdir -p a/b/c && cd a/b/c && up 3 && pwd
+\end{lstlisting}
+\textbf{Explanation:} Notice why \texttt{up} \emph{must} be a function: changing directory inside an external script cannot move your interactive shell, whereas \texttt{cd} inside a sourced function moves your current shell directly. Binding \texttt{serve} to \texttt{127.0.0.1} avoids exposing your folder to other laptops on public Wi-Fi!
+
+\solution{c8e6}{Personal CLI tool on PATH vs shell function}
+External programs like \texttt{find} and \texttt{xargs} invoke executables via the OS kernel (\texttt{execve}), which searches \texttt{PATH} on disk and knows nothing about in-memory zsh functions.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e6/{bin,notes} && cd ~/terminal-practice/ch08-ex/e6
+$ cat > bin/line-header <<'EOF'
+#!/bin/sh
+set -eu
+for f in "$@"; do
+    n="$(wc -l < "$f" | tr -d ' ')"
+    printf '=== %s (%s lines) ===\n' "$f" "$n"
+    head -n 3 "$f"
+done
+EOF
+$ chmod u+x bin/line-header
+$ printf 'l1\nl2\nl3\nl4\n' > notes/a.txt && printf 'only1\n' > notes/b.txt
+$ (path=("$PWD/bin" $path); find notes -type f -print0 | xargs -0 -n 1 line-header)
+\end{lstlisting}
+
+\solution{c8e7}{Shadowing and PATH diagnostics}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch08-ex/e7
+$ (
+    path=("$PWD/early-bin" "$PWD/late-bin" $path)
+    alias mytool='mytool --flag'
+    type -a mytool                    # 1. alias, 2. early-bin/mytool, 3. late-bin/mytool
+    which -a mytool
+    command mytool                    # runs early-bin/mytool ("v2.0 from early-bin"), skipping alias!
+  )
+\end{lstlisting}
+\textbf{Explanation:} zsh resolves command names in order: reserved words $\rightarrow$ aliases $\rightarrow$ functions $\rightarrow$ builtins $\rightarrow$ first executable match on \texttt{PATH}. When debugging ``why is \texttt{python3} or \texttt{node} running an old version?'', \texttt{type -a python3} immediately shows every alias, function and \texttt{PATH} binary in exact precedence order.
+
+\solution{c8e8}{Real-world scenario: portable sandboxed dotfiles \& startup benchmark}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e8/dotfiles && cd ~/terminal-practice/ch08-ex/e8/dotfiles
+$ cat > aliases.zsh <<'EOF'
+alias ll='ls -lhFG'
+alias gs='git status -sb'
+EOF
+$ cat > functions.zsh <<'EOF'
+mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
+EOF
+$ cat > .zshrc <<'EOF'
+typeset -U path PATH
+path=("$HOME/.local/bin" "/opt/homebrew/bin" $path)
+HISTFILE="${ZDOTDIR:-$HOME}/.zsh_history"
+HISTSIZE=20000
+SAVEHIST=20000
+setopt APPEND_HISTORY SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
+setopt AUTO_CD INTERACTIVE_COMMENTS
+autoload -Uz compinit && compinit
+PROMPT='%F{cyan}%n%f:%F{blue}%2~%f %# '
+[[ -f "${ZDOTDIR:-$HOME}/aliases.zsh" ]]   && source "${ZDOTDIR:-$HOME}/aliases.zsh"
+[[ -f "${ZDOTDIR:-$HOME}/functions.zsh" ]] && source "${ZDOTDIR:-$HOME}/functions.zsh"
+EOF
+$ ZDOTDIR="$PWD" zsh -i -c 'type ll mkcd; echo "HISTFILE=$HISTFILE"'
+$ ZDOTDIR="$PWD" /usr/bin/time zsh -i -c exit
+\end{lstlisting}
+\textbf{Explanation:} Using \texttt{\$\{ZDOTDIR:-\$HOME\}} makes modular dotfiles work identically inside a test \texttt{ZDOTDIR} sandbox \emph{and} when symlinked into \texttt{\textasciitilde} later, typically starting in 0.03--0.08 seconds on Apple silicon.
+
+%% ============================================================
+\section{Chapter 9 Solutions: Shell Scripting with Bash}
+
+\solution{c9e1}{Safe greeter with defaults and validation}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e1/greet.sh
+set -euo pipefail
+
+name="${1:?Usage: ${0##*/} NAME [COUNT]}"
+count="${2:-1}"
+
+if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: COUNT must be a positive integer (got '$count')" >&2
+    exit 2
+fi
+
+i=0
+while (( i < count )); do
+    printf 'Hello, %s!\n' "$name"
+    (( i += 1 ))
+done
+\end{lstlisting}
+\begin{lstlisting}
+$ bash -n greet.sh && chmod u+x greet.sh
+$ ./greet.sh "Ada" 3
+$ ./greet.sh "Ada" 0          # exits 2 with error on stderr
+\end{lstlisting}
+\textbf{Explanation:} Unquoted \texttt{\textasciicircum{}[1-9][0-9]*\$} on the right side of \texttt{=\textasciitilde} rejects \texttt{0}, negative numbers and letters before any arithmetic runs, and \texttt{(( i += 1 ))} increments safely under \texttt{set -e}.
+
+\solution{c9e2}{Space-safe bulk file renamer}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e2/slugify-txt.sh
+set -euo pipefail
+shopt -s nullglob
+
+dir="${1:-.}"
+[[ -d "$dir" ]] || { echo "Not a directory: $dir" >&2; exit 1; }
+
+for src in "$dir"/*.txt; do
+    base="${src##*/}"
+    slug="${base// /-}"
+    [[ "$base" == "$slug" ]] && continue
+    dst="$dir/$slug"
+    if [[ -e "$dst" ]]; then
+        echo "Skipping '$src': '$dst' already exists" >&2
+        continue
+    fi
+    mv -n -- "$src" "$dst"
+    printf 'Renamed: %s -> %s\n' "$src" "$dst"
+done
+\end{lstlisting}
+\textbf{Explanation:} Bash's pattern substitution \texttt{\$\{base// /-\}} replaces every space with a hyphen purely in memory (working even in Bash 3.2!), \texttt{shopt -s nullglob} makes the loop do zero iterations cleanly when a directory contains no \texttt{.txt} files, and checking \texttt{[[ -e "\$dst" ]]} plus \texttt{mv -n} guarantees zero overwrites.
+
+\solution{c9e3}{Spot and fix four Bash bugs}
+The four bugs revealed by \texttt{bash -x}: (1) \texttt{[[ "\$file"=="none" ]]} lacks spaces around \texttt{==}, so it tests one non-empty string and \emph{always} exits \texttt{0} on line 5! (2) \texttt{cat \$file} is unquoted, splitting \texttt{"run results.txt"} into two missing filenames. (3) \texttt{cat ... | while read} runs the loop in a pipeline subshell, so \texttt{fails} stays \texttt{0} outside the loop (and \texttt{read} lacks \texttt{IFS=} and \texttt{-r}). (4) \texttt{(( fails++ ))} returns \texttt{0} on the first hit, aborting under \texttt{set -e}! Corrected \texttt{fixed.sh}:
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+set -euo pipefail
+
+file="${1:?Usage: fixed.sh FILE}"
+if [[ "$file" == "none" ]]; then
+    exit 0
+fi
+
+fails=0
+while IFS= read -r line; do
+    if [[ "$line" == "fail" ]]; then
+        (( fails += 1 ))
+    fi
+done < "$file"
+echo "Failures: $fails"
+\end{lstlisting}
+
+\solution{c9e4}{Configuration validator with line numbers}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e4/validate-env.sh
+set -euo pipefail
+
+file="${1:?Usage: ${0##*/} ENV_FILE}"
+[[ -f "$file" ]] || { echo "File not found: $file" >&2; exit 1; }
+
+lineno=0
+errors=0
+while IFS= read -r line || [[ -n "$line" ]]; do
+    (( lineno += 1 ))
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ ! "$line" =~ ^[A-Z_][A-Z0-9_]*=.*$ ]]; then
+        printf '%s:%d: invalid entry: %s\n' "$file" "$lineno" "$line" >&2
+        (( errors += 1 ))
+    fi
+done < "$file"
+
+(( errors == 0 ))
+\end{lstlisting}
+\textbf{Explanation:} Notice the pro idiom \texttt{while IFS= read -r line || [[ -n "\$line" ]]}; that processes a final line cleanly even if the file lacks a trailing newline! At the end, \texttt{(( errors == 0 ))} exits \texttt{0} when valid and \texttt{1} when any errors were logged.
+
+\solution{c9e5}{Command-line flags with getopts}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e5/summarize-csv.sh
+set -euo pipefail
+
+col=2
+delim=","
+skip_header=0
+usage() { echo "Usage: ${0##*/} [-H] [-c COL] [-d DELIM] FILE"; }
+
+while getopts ":hHc:d:" opt; do
+    case "$opt" in
+        h) usage; exit 0 ;;
+        H) skip_header=1 ;;
+        c) col="$OPTARG" ;;
+        d) delim="$OPTARG" ;;
+        :) echo "Option -$OPTARG requires an argument" >&2; exit 1 ;;
+        \?) echo "Unknown option -$OPTARG" >&2; exit 1 ;;
+    esac
+done
+shift $(( OPTIND - 1 ))
+
+[[ "$col" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid column: $col" >&2; exit 1; }
+[[ ${#delim} -eq 1 ]] || { echo "Delimiter must be 1 char" >&2; exit 1; }
+file="${1:?$(usage)}"
+
+awk -F"$delim" -v c="$col" -v skip="$skip_header" '
+  NR <= skip { next }
+  { n += 1; sum += $c }
+  END {
+    if (n == 0) { print "count=0 sum=0 avg=0"; exit }
+    printf "count=%d sum=%.2f avg=%.2f\n", n, sum, sum / n
+  }
+' "$file"
+\end{lstlisting}
+\textbf{Explanation:} \texttt{getopts} handles bundled flags like \texttt{-Hc 3} automatically, \texttt{shift \$(( OPTIND - 1 ))} exposes the remaining positional \texttt{FILE}, and \texttt{awk} performs floating-point division cleanly (since Bash's \texttt{\$(( ... ))} only supports integers).
+
+\solution{c9e6}{Crash-proof temp workspace and atomic output}
+\begin{warningbox}[Warning: guard \texttt{rm -rf} inside \texttt{trap} cleanup]
+Always check that \texttt{\$tmpdir} is non-empty and an existing directory before removing it.
+\end{warningbox}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e6/safe-transform.sh
+set -euo pipefail
+
+tmpdir=""
+cleanup() {
+    if [[ -n "${tmpdir:-}" && -d "$tmpdir" ]]; then
+        rm -rf -- "$tmpdir"
+    fi
+}
+trap cleanup EXIT
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+src="${1:?Usage: ${0##*/} INPUT OUTPUT}"
+dst="${2:?Usage: ${0##*/} INPUT OUTPUT}"
+[[ -f "$src" ]] || die "Missing input: $src"
+
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/safe-tx.XXXXXX")"
+if grep -qx 'ABORT' "$src"; then
+    die "Poison line ABORT encountered; leaving '$dst' untouched!"
+fi
+
+tr 'a-z' 'A-Z' < "$src" | sort -u > "$tmpdir/out.tmp"
+mv -- "$tmpdir/out.tmp" "$dst"
+\end{lstlisting}
+\textbf{Explanation:} Writing to \texttt{"\$tmpdir/out.tmp"} and finishing with \texttt{mv -- "\$tmpdir/out.tmp" "\$dst"} means \texttt{\$dst} is \emph{never} half-written or truncated if the script fails early, and \texttt{trap cleanup EXIT} deletes \texttt{\$tmpdir} either way.
+
+\solution{c9e7}{Bash 3.2 portability check on macOS}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex/e7 && cd ~/terminal-practice/ch09-ex/e7
+$ /bin/bash --version | head -n 1             # (a) GNU bash, version 3.2.57(1)-release
+$ bash --version | head -n 1                  # (a) 3.2.57 unless Homebrew Bash 5 is first on PATH
+$ /bin/bash -c 'declare -A counts; counts[INFO]=1'   # (b) /bin/bash: declare: -A: invalid option
+\end{lstlisting}
+Portable replacement (\texttt{count-levels.sh}) working identically under stock macOS \texttt{/bin/bash} 3.2 and Linux Bash 5:
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+set -euo pipefail
+awk '
+  {
+    for (i = 1; i <= NF; i++)
+      if ($i == "INFO" || $i == "WARN" || $i == "ERROR") counts[$i] += 1
+  }
+  END {
+    for (k in counts) printf "%-6s %d\n", k, counts[k]
+  }
+' "$@" | sort
+\end{lstlisting}
+\textbf{Explanation:} Whenever you need associative arrays (hash maps) in a shell script that might run under macOS's \texttt{/bin/bash} 3.2, \texttt{awk}'s associative arrays (\texttt{counts[\$i]}) are POSIX-standard, faster than Bash loops, and work on every Unix machine ever built.
+
+\solution{c9e8}{Real-world scenario: release bundler \& SHA-256 verifier CLI}
+\begin{warningbox}[Warning: guard \texttt{rm -rf} inside \texttt{cleanup}]
+Always check \texttt{[[ -n "\$\{tmpdir:-\}" \&\& -d "\$tmpdir" ]]} before removing the temporary staging folder.
+\end{warningbox}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09-ex/e8/release-bundle.sh
+set -euo pipefail
+
+tmpdir=""
+cleanup() { [[ -n "${tmpdir:-}" && -d "$tmpdir" ]] && rm -rf -- "$tmpdir" || true; }
+trap cleanup EXIT
+die() { echo "[release-bundle] ERROR: $*" >&2; exit 1; }
+
+cmd="${1:?Usage: ${0##*/} <pack|verify> ...}"
+shift
+
+case "$cmd" in
+  pack)
+    dry_run=0; ver=""
+    while getopts ":nv:" opt; do
+      case "$opt" in
+        n) dry_run=1 ;;
+        v) ver="$OPTARG" ;;
+        *) die "Usage: ${0##*/} pack [-n] -v X.Y.Z SRC_DIR OUT_DIR" ;;
+      esac
+    done
+    shift $(( OPTIND - 1 ))
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Version must match X.Y.Z (got '$ver')"
+    src="${1:?Missing SRC_DIR}"; out="${2:?Missing OUT_DIR}"
+    [[ -d "$src" ]] || die "Not a directory: $src"
+    name="$(cd "$src" && basename "$PWD")"
+    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/rel.XXXXXX")"
+    stage="$tmpdir/$name-$ver"
+    mkdir -p "$stage"
+    rsync -a --exclude='tmp/' --exclude='*.tmp' "$src/" "$stage/"
+    printf 'version=%s\nbuilt_utc=%s\n' "$ver" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$stage/BUILD_INFO"
+    archive="$out/$name-$ver.tar.gz"
+    if (( dry_run == 1 )); then
+      echo "[DRY RUN] Would create $archive containing:"
+      find "$stage" -maxdepth 3 -print
+      exit 0
+    fi
+    mkdir -p "$out"
+    COPYFILE_DISABLE=1 tar -czf "$archive" -C "$tmpdir" "$name-$ver"
+    (cd "$out" && shasum -a 256 "$(basename "$archive")" > "$(basename "$archive").sha256")
+    echo "Packed $archive (+ .sha256)"
+    ;;
+  verify)
+    archive="${1:?Usage: ${0##*/} verify ARCHIVE.tar.gz}"
+    [[ -f "$archive" && -f "${archive}.sha256" ]] || die "Missing archive or .sha256 file"
+    dir="$(dirname "$archive")"; base="$(basename "$archive")"
+    (cd "$dir" && shasum -a 256 -c "${base}.sha256") || die "TAMPER ALERT: checksum mismatch for $archive!"
+    ;;
+  *) die "Unknown subcommand '$cmd' (expected pack or verify)" ;;
+esac
+\end{lstlisting}
+\begin{lstlisting}
+$ chmod u+x release-bundle.sh
+$ ./release-bundle.sh pack -n -v 1.2.0 myservice dist
+$ ./release-bundle.sh pack -v 1.2.0 myservice dist
+$ ./release-bundle.sh verify dist/myservice-1.2.0.tar.gz
+$ cp dist/myservice-1.2.0.tar.gz dist/tampered.tar.gz
+$ cp dist/myservice-1.2.0.tar.gz.sha256 dist/tampered.tar.gz.sha256
+$ sed -i '' 's/myservice-1.2.0.tar.gz/tampered.tar.gz/' dist/tampered.tar.gz.sha256
+$ printf 'x' >> dist/tampered.tar.gz
+$ ./release-bundle.sh verify dist/tampered.tar.gz     # exits 1 with TAMPER ALERT!
+\end{lstlisting}
+\textbf{Explanation:} Running \texttt{shasum -a 256} from inside \texttt{\$out} records a relative filename inside the \texttt{.sha256} file so moving the \texttt{out/} directory to another server still verifies cleanly via \texttt{shasum -a 256 -c}!
+
+%% ============================================================
+\section{Chapter 10 Solutions: Productivity Tools}
+
+\solution{c10e1}{Homebrew inspection and Brewfile}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ brew --prefix && brew --version && brew doctor
+$ brew info jq
+$ brew bundle dump --file=./Brewfile --force && head -n 15 ./Brewfile
+\end{lstlisting}
+\textbf{Explanation:} \texttt{Brewfile} lists \texttt{tap}, \texttt{brew} (CLI formulae), \texttt{cask} (GUI apps) and \texttt{vscode} extensions as declarative text so \texttt{brew bundle --file=./Brewfile} sets up a brand-new Mac identically in one command.
+
+\solution{c10e2}{ripgrep visibility rules}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ rg -Sn 'todo'                               # (a) smart-case, skips dist/ and .env
+$ rg -un 'TODO'                               # (b) -u ignores .gitignore -> includes dist/bundle.js
+$ rg --hidden -n '^[A-Z_]+=.*$'               # (c) --hidden includes .env -> finds SECRET_KEY=dev-only
+$ rg --files && rg --files -g '!*.json'       # (d) project files, then excluding *.json
+\end{lstlisting}
+\textbf{Explanation:} Memorising \texttt{rg}'s two visibility knobs --- \texttt{--hidden} (dotfiles) and \texttt{-u} (\texttt{.gitignore}) --- guarantees you are never surprised when searching configs or build artifacts.
+
+\solution{c10e3}{Vim muscle-memory drill}
+Open \texttt{vim edit-me.txt} (starts in Normal mode):
+\begin{enumerate}
+  \item Type \texttt{3Gdd} (or \texttt{jjdd}) --- jumps to line 3 and cuts the entire line (\texttt{dd}).
+  \item Type \texttt{:\%s/old-server\textbackslash.local/api.internal/g} and press \key{Return} --- replaces every match on every line (\texttt{\%}).
+  \item Type \texttt{Go} --- jumps to the last line (\texttt{G}) and opens a new line below in Insert mode (\texttt{o}); type \texttt{timeout = 15}, press \key{Esc}, then type \texttt{:wq} \key{Return}.
+\end{enumerate}
+
+\solution{c10e4}{Querying and transforming JSON with jq}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ jq -r '.nodes[] | select(.healthy == false) | .name' services.json                          # (a) db-1
+$ jq -r '.nodes[] | select(.healthy and .cpu > 0.5) | [.name, .role, .cpu] | @tsv' services.json  # (b)
+$ jq '{cluster: .cluster, node_count: (.nodes | length), max_cpu: ([.nodes[].cpu] | max)}' services.json  # (c)
+$ want_tag="public"
+$ jq -r --arg t "$want_tag" '.nodes[] | select(.tags | index($t)) | .name' services.json      # (d) web-1, web-2
+\end{lstlisting}
+\textbf{Explanation:} \texttt{length} counts array items (4), \texttt{max} picks \texttt{0.94}, and \texttt{index(\$t)} returns the 0-based position (truthy in \texttt{jq}, even \texttt{0} is truthy in \texttt{jq}!) or \texttt{null} (falsy in \texttt{jq}) when absent.
+
+\solution{c10e5}{Interactive pipelines with fzf}
+\begin{warningbox}[Warning: verify selected processes before signalling in \texttt{fkill}]
+Review highlighted lines carefully in \texttt{fzf} before pressing Return, and send polite \texttt{SIGTERM} (\texttt{kill}), never \texttt{kill -9} by default.
+\end{warningbox}
+\begin{lstlisting}[style=script]
+fe() {
+    local file
+    file="$(rg --files | fzf --preview 'head -n 30 {}')" || return 0
+    [[ -n "$file" ]] && "${EDITOR:-vim}" -- "$file"
+}
+
+fkill() {
+    local pids
+    pids="$(ps -u "$USER" -o pid,%cpu,%mem,comm | fzf -m --header-lines=1 | awk '{print $1}')" || return 0
+    [[ -n "$pids" ]] && printf '%s\n' "$pids" | xargs kill
+}
+\end{lstlisting}
+\textbf{Explanation:} When you cancel \texttt{fzf} with \key{Esc}, \texttt{fzf} exits \texttt{130} with empty output; \texttt{|| return 0} plus \texttt{[[ -n "\$file" ]]} ensures cancelling cleanly returns to the prompt without launching \texttt{vim} or \texttt{kill} on nothing. \texttt{--header-lines=1} freezes \texttt{ps}'s \texttt{PID \%CPU ...} header at the top so it cannot be accidentally selected!
+
+\solution{c10e6}{tmux multi-pane workflow}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ tmux new -s practice                                                # (a) start named session
+# (b) Inside tmux: press Ctrl-B % (vertical left/right split), press Ctrl-B Left, run:
+#     python3 -m http.server 8321 --bind 127.0.0.1
+#     Press Ctrl-B Right to move to the right pane.
+# (c) In right pane: curl -fsS 'http://127.0.0.1:8321/releases.json' | jq .
+#     Press Ctrl-B z to zoom full-screen; press Ctrl-B z again to unzoom.
+# (d) Press Ctrl-B d to detach. Back in normal shell:
+$ tmux ls && lsof -i :8321                                            # confirms server still lives!
+$ tmux attach -t practice                                             # Ctrl-C server, then type exit in both panes
+\end{lstlisting}
+
+\solution{c10e7}{Combining curl, jq and Bash strict mode}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch10-ex/e7/open-bugs.sh
+set -euo pipefail
+
+want="${1:-bug}"
+curl -fsS 'http://127.0.0.1:8345/issues.json' | jq -r --arg lbl "$want" '
+  .[]
+  | select(.state == "open" and ([.labels[].name] | index($lbl)))
+  | "#\(.number): \(.title) [\([.labels[].name] | join(", "))]"
+'
+\end{lstlisting}
+\textbf{Explanation:} Inside \texttt{jq} double-quoted strings, \texttt{\textbackslash(...)} performs string interpolation, and \texttt{join(", ")} formats the label names cleanly into \texttt{\#101: Login crash on Safari [bug, p0]} and \texttt{\#103: Slow checkout query [bug, perf]}. Remember \texttt{kill "\$(lsof -ti :8345)"} afterwards!
+
+\solution{c10e8}{Real-world scenario: codebase secret \& TODO audit CLI}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch10-ex/e8/audit-repo.sh
+set -euo pipefail
+
+dir="${1:-.}"
+todos="$( (rg --json 'TODO|FIXME' "$dir" || true) \
+  | jq -c 'select(.type=="match") | {file: .data.path.text, line: .data.line_number}' | jq -s '.' )"
+
+secrets="$( (rg --hidden --glob '!.git' --json '(?i)(api_key|secret|password|token)\s*[:=]' "$dir" || true) \
+  | jq -c 'select(.type=="match") | {file: .data.path.text, line: .data.line_number}' | jq -s '.' )"
+
+report="$(jq -n --argjson t "$todos" --argjson s "$secrets" '{
+  todo_count: ($t | length),
+  todos: $t,
+  secret_hits: $s,
+  pass: (($s | length) == 0)
+}')"
+printf '%s\n' "$report"
+[[ "$(jq -r '.pass' <<< "$report")" == "true" ]]
+\end{lstlisting}
+\textbf{Explanation:} \texttt{rg} exits \texttt{1} when zero matches are found, so \texttt{(rg ... || true)} prevents \texttt{set -e} from aborting on a clean repo! \texttt{rg --json} emits structured match events (eliminating colons-in-filenames parsing bugs), \texttt{--hidden --glob '!.git'} scans \texttt{.env.local} while still honouring \texttt{.gitignore} on \texttt{vendor/}, and the final line exits \texttt{1} whenever \texttt{pass} is \texttt{false}.
+
+%% ============================================================
+\section{Chapter 11 Solutions: Git from the Command Line}
+
+\solution{c11e1}{Initialise, ignore and stage cleanly}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex/e1 && cd ~/terminal-practice/ch11-ex/e1
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ printf '.DS_Store\n*.tmp\n.env\n' > .gitignore
+$ touch .DS_Store scratch.tmp .env && echo "# Demo" > README.md && echo "print(1)" > app.py
+$ git status -sb && git status --ignored -s
+$ git add .gitignore README.md && git commit -m "Add .gitignore and project README"
+$ git add app.py && git commit -m "Add initial app.py entry point"
+\end{lstlisting}
+\textbf{Explanation:} Local \texttt{git config} writes only into \texttt{e1/.git/config}. Staging \texttt{.gitignore} in the very first commit prevents teammates from ever accidentally committing ignored patterns later.
+
+\solution{c11e2}{Untracking an accidentally committed secret \& macOS case rename}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e1
+$ echo "FAKE=1" > local.secret && git add local.secret && git commit -m "Oops committed secret"
+$ echo "local.secret" >> .gitignore && echo "FAKE=2" > local.secret
+$ git status -sb                              # M local.secret STILL APPEARS because it is tracked!
+$ git rm --cached local.secret
+$ git add .gitignore && git commit -m "Untrack local.secret while keeping local file"
+$ ls -l local.secret && git status -sb        # local.secret still on disk, now ignored!
+$ git mv app.py App.py && git commit -m "Rename app.py to App.py"
+\end{lstlisting}
+\textbf{Explanation:} \texttt{.gitignore} only suppresses \emph{untracked} files. \texttt{git rm --cached} removes the file from the Git index while leaving your working-tree file intact; and \texttt{git mv} updates the index case explicitly on case-insensitive APFS.
+
+\solution{c11e3}{History archaeology with log, show and blame}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e1
+$ git log --oneline --graph --decorate --all  # (a)
+$ git log --oneline -S 'FAKE=1'               # (b) shows both the commit adding and the commit removing local.secret!
+$ git show HEAD~3                             # (c) 5 commits exist (2 in c11e1 + 3 in c11e2), so commit #2 is HEAD~3!
+$ git blame .gitignore                        # (d) shows commit 1 on lines 1-3 and the untrack commit on line 4
+\end{lstlisting}
+
+\solution{c11e4}{Chunk-by-chunk staging and stash workflow}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e4
+$ printf 'def greet(name):\n    return "Hello, " + name\n\n\n\n\ndef farewell(name):\n    return "Goodbye, " + name\n' > msg.py
+$ git add -p msg.py                           # press s (split) if shown as one hunk, then y on greet, n on farewell!
+$ git diff --staged && git diff               # confirms ONLY greet is staged!
+$ git commit -m "Polite greeting in greet()"
+$ git stash push -m "WIP farewell wording"
+$ echo "# Messages" > README.md && git add README.md && git commit -m "Add README"
+$ git stash pop
+$ git commit -am "Update farewell() wording"
+\end{lstlisting}
+\textbf{Explanation:} Inside \texttt{git add -p}, pressing \texttt{s} splits a single hunk separated by unchanged lines into two smaller hunks so you can stage \texttt{y} on the first and \texttt{n} on the second.
+
+\solution{c11e5}{Deliberate merge conflict resolution}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex/e5 && cd ~/terminal-practice/ch11-ex/e5
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ echo '{"timeout": 5}' > config.json && git add config.json && git commit -m "Init config"
+$ git switch -c tune-timeout && echo '{"timeout": 30}' > config.json && git commit -am "Raise timeout to 30"
+$ git switch main && echo '{"timeout": 15, "retries": 3}' > config.json && git commit -am "Add retries=3"
+$ git merge tune-timeout || true
+$ git status -sb                              # UU config.json (both modified)
+$ git merge --abort && git status -sb         # back to clean pre-merge state!
+$ git merge tune-timeout || true
+$ echo '{"timeout": 30, "retries": 3}' > config.json
+$ git add config.json && git commit -m "Merge tune-timeout: 30s timeout with 3 retries"
+$ git branch -d tune-timeout
+\end{lstlisting}
+
+\solution{c11e6}{Rescuing lost commits with git reflog}
+\begin{warningbox}[Warning: \texttt{git reset --hard} destroys uncommitted changes]
+Only run \texttt{git reset --hard} here after verifying \texttt{git status} is completely clean!
+\end{warningbox}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e5
+$ echo '"hard work"' > algorithm.py && git add algorithm.py && git commit -m "Add algorithm.py"
+$ git reset --hard HEAD~1                     # simulates accidental hard reset!
+$ ls                                          # only config.json!
+$ git reflog -n 3                             # HEAD@{1}: commit: Add algorithm.py -> copy its hash (or HEAD@{1})
+$ git merge --ff-only 'HEAD@{1}'              # (or: git reset --hard 'HEAD@{1}') restores algorithm.py cleanly!
+$ ls && cat algorithm.py
+\end{lstlisting}
+\textbf{Explanation:} Even when no branch points to a commit, Git retains it in \texttt{.git/objects} and logs every \texttt{HEAD} movement in \texttt{git reflog} for at least 30 days.
+
+\solution{c11e7}{Finding the exact bug commit with git bisect}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e7
+$ first="$(git rev-list --max-parents=0 HEAD)"
+$ git bisect start
+$ git bisect bad HEAD
+$ git bisect good "$first"
+$ git bisect run bash -c 'source ./rate.sh && (( factor == 2 ))'
+# Prints: <hash> is the first bad commit ... c4: refactor config
+$ bad_hash="$(git rev-parse refs/bisect/bad)"
+$ git bisect reset
+$ git revert --no-edit "$bad_hash"
+$ source ./rate.sh && echo "Restored factor=$factor"
+\end{lstlisting}
+\textbf{Explanation:} \texttt{git bisect run} tests the midpoint commit automatically at each step ($\log_2 N$ checks: even 1,024 commits take only 10 test runs!), identifies \texttt{c4} as the regression, \texttt{git bisect reset} returns \texttt{HEAD} to \texttt{main}, and \texttt{git revert} cleanly undoes \texttt{c4} while preserving \texttt{c5} and \texttt{c6}!
+
+\solution{c11e8}{Real-world scenario: two-developer sprint with bare remote \& production hotfix}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch11-ex/e8/dev-alice
+$ git switch -c feat-health
+$ printf 'VERSION = "1.1.0"\ndef health(): return "ok"\n' > app.py
+$ git commit -am "Bump to 1.1.0 and add health()" && git push -u origin feat-health
+
+$ cd ~/terminal-practice/ch11-ex/e8/dev-bob
+$ git switch -c hotfix-1.0.1
+$ printf 'VERSION = "1.0.1"\ntimeout = 5\n' > app.py
+$ git commit -am "Hotfix 1.0.1: add timeout"
+$ git switch main && git merge --ff-only hotfix-1.0.1
+$ git tag v1.0.1 && git push origin main v1.0.1
+
+$ cd ~/terminal-practice/ch11-ex/e8/dev-alice
+$ git fetch --tags origin && git switch main && git pull --ff-only
+$ git merge feat-health || true
+$ printf 'VERSION = "1.1.0"\ntimeout = 5\ndef health(): return "ok"\n' > app.py
+$ git add app.py && git commit -m "Merge feat-health with hotfix v1.0.1"
+$ git push origin main
+
+$ cd ~/terminal-practice/ch11-ex/e8/dev-bob
+$ git pull --ff-only && git log --oneline --graph --decorate --all
+\end{lstlisting}
+\textbf{Explanation:} Fetching and fast-forwarding \texttt{main} first lets Alice resolve the \texttt{VERSION} conflict locally while keeping both Bob's \texttt{timeout = 5} and her new \texttt{health()} function, so \texttt{origin/main} moves forward cleanly with zero force-pushes.
+
+%% ============================================================
+\section{Chapter 12 Solutions: Capstone Projects}
+
+\solution{c12e1}{Clean cross-platform archive \& integrity check}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch12-ex/e1
+$ COPYFILE_DISABLE=1 tar -czf widget-1.0.0.tar.gz \
+    --exclude='.DS_Store' --exclude='cache' --exclude='*.tmp' \
+    -C . widget
+$ tar -tzf widget-1.0.0.tar.gz                # shows only widget/, widget/src/, widget/src/main.py (no ._main.py!)
+$ shasum -a 256 widget-1.0.0.tar.gz > widget-1.0.0.tar.gz.sha256
+$ shasum -a 256 -c widget-1.0.0.tar.gz.sha256
+$ mkdir -p verify-out && tar -xzf widget-1.0.0.tar.gz -C verify-out
+\end{lstlisting}
+\textbf{Explanation:} Without \texttt{COPYFILE\_DISABLE=1}, the extended attribute we attached via \texttt{xattr -w} causes macOS \texttt{bsdtar} to slip \texttt{widget/src/.\_main.py} into the archive; with \texttt{COPYFILE\_DISABLE=1}, the tarball is 100\% clean for Linux deployment.
+
+\solution{c12e2}{Extend the Git pre-commit hook}
+Add these two checks inside the \texttt{while IFS= read -r file} loop of Capstone 3's \texttt{.git/\allowbreak hooks/\allowbreak pre-commit}:
+\begin{lstlisting}[style=script]
+    size="$(git cat-file -s ":$file")"
+    if (( size > 100000 )); then
+        echo "[pre-commit] BLOCKED oversized file ($size bytes > 100000): $file" >&2
+        fail=1
+    fi
+
+    if [[ "$file" == *.json ]]; then
+        if ! git show ":$file" | python3 -m json.tool >/dev/null 2>&1; then
+            echo "[pre-commit] BLOCKED invalid JSON syntax in: $file" >&2
+            fail=1
+        fi
+    fi
+\end{lstlisting}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12-ex/e2 && cd ~/terminal-practice/ch12-ex/e2
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+# (After saving the extended pre-commit script to .git/hooks/pre-commit and chmod u+x:)
+$ echo '{broken json' > bad.json && git add bad.json
+$ git commit -m "Test invalid JSON"           # BLOCKED invalid JSON syntax in: bad.json
+$ git reset HEAD bad.json && rm bad.json
+$ head -c 120000 /dev/zero > huge.bin && git add huge.bin
+$ git commit -m "Test oversized file"         # BLOCKED oversized file (120000 bytes > 100000)
+$ git reset HEAD huge.bin && rm huge.bin
+$ echo '{"valid": true}' > app.json && git add app.json
+$ git commit -m "Add valid app.json"          # succeeds! (--no-verify bypasses hooks in emergencies)
+\end{lstlisting}
+\textbf{Explanation:} \texttt{git cat-file -s ":\$file"} queries the exact staged blob size in bytes directly from Git's index in O(1) time, and \texttt{python3 -m json.tool} validates JSON syntax even on machines where \texttt{jq} is not installed!
+
+\solution{c12e3}{Add instant rollback and pruning to the deployer}
+\begin{warningbox}[Warning: never delete the active target of \texttt{current} when pruning old releases]
+Resolve \texttt{readlink "\$root\_dir/current"} first and explicitly skip that release directory during cleanup.
+\end{warningbox}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch12-ex/e3/deploy-site.sh
+set -euo pipefail
+
+log() { printf '[deploy] %s\n' "$*" >&2; }
+die() { log "FAILED: $*"; exit 1; }
+
+if [[ "${1:-}" == "--rollback" ]]; then
+    root_dir="${2:?Usage: ${0##*/} --rollback DEPLOY_ROOT}"
+    [[ -L "$root_dir/current" ]] || die "No active current symlink in $root_dir"
+    active="$(basename "$(readlink "$root_dir/current")")"
+    prev="$(ls -1 "$root_dir/releases" | grep -vxF "$active" | tail -n 1 || true)"
+    [[ -n "$prev" ]] || die "No previous release available to roll back to"
+    ln -sfh "releases/$prev" "$root_dir/current"
+    log "ROLLED BACK -> releases/$prev (was $active)"
+    exit 0
+fi
+
+keep=3
+if [[ "${1:-}" == "--keep" ]]; then
+    keep="$2"; shift 2
+fi
+# (Run Capstone 2 staging, HTTP smoke test, and ln -sfh "releases/$rel_id" "$root_dir/current" here...)
+rel_id="${1:?Usage: ${0##*/} [--keep N] REL_ID SRC DEPLOY_ROOT}"
+src_dir="$2"; root_dir="$3"
+mkdir -p "$root_dir/releases"
+stage_dir="$root_dir/releases/$rel_id"
+rsync -a --exclude='.DS_Store' "$src_dir/" "$stage_dir/"
+ln -sfh "releases/$rel_id" "$root_dir/current"
+log "LIVE -> releases/$rel_id"
+
+active="$(basename "$(readlink "$root_dir/current")")"
+count=0
+while IFS= read -r r; do
+    [[ -n "$r" ]] || continue
+    (( count += 1 ))
+    if (( count > keep )) && [[ "$r" != "$active" ]]; then
+        log "Pruning old release: $r"
+        rm -rf -- "$root_dir/releases/$r"
+    fi
+done < <(ls -1r "$root_dir/releases")
+\end{lstlisting}
+\textbf{Explanation:} Using ISO-prefixed release IDs (\texttt{20261229-01-v1}, \texttt{20261229-02-v2}, \ldots) ensures reverse alphabetical order (\texttt{ls -1r}) matches reverse chronological order, and guarding \texttt{[[ "\$r" != "\$active" ]]} makes it impossible to prune the live release!
+
+\solution{c12e4}{Markdown + JSON engineering status dashboard}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch12-ex/e4/daily-digest.sh
+set -euo pipefail
+
+repo="${1:?Usage: ${0##*/} REPO_DIR LOG_DIR OUT.md}"
+logs="${2:?Missing LOG_DIR}"
+out="${3:?Missing OUT.md}"
+
+branch="$(git -C "$repo" branch --show-current)"
+sha="$(git -C "$repo" rev-parse --short HEAD)"
+todos="$(git -C "$repo" grep -nE 'TODO|FIXME' || true)"
+todo_n=0
+[[ -n "$todos" ]] && todo_n="$(printf '%s\n' "$todos" | wc -l | tr -d ' ')"
+
+top_ip="$(cat "$logs"/*.log | awk '{print $2}' | sort | uniq -c | sort -nr | head -n 1 | awk '{print $2 " (" $1 ")"}')"
+stats="$(cat "$logs"/*.log | awk '{n++; ms+=$5; if($4>=500) e++} END {printf "%d|%d|%.1f", n, e+0, ms/n}')"
+IFS='|' read -r reqs errs avg_ms <<< "$stats"
+
+cat > "$out" <<EOF
+# Daily Engineering Digest ($(date +%Y-%m-%d))
+
+## Repository Status
+- Branch: \`$branch\` at commit \`$sha\`
+- Open TODO/FIXME markers: **$todo_n**
+
+### Recent Commits
+\`\`\`
+$(git -C "$repo" log --oneline -n 5)
+\`\`\`
+
+## Traffic Summary
+| Metric | Value |
+| :--- | :--- |
+| Total requests | $reqs |
+| HTTP 5xx errors | $errs |
+| Top client IP | $top_ip |
+| Mean latency | ${avg_ms} ms |
+EOF
+\end{lstlisting}
+\textbf{Explanation:} \texttt{git -C "\$repo"} runs Git commands cleanly against any directory without changing the script's own working directory, and structured \texttt{IFS='|' read -r ... <<< "\$stats"} unpacks three \texttt{awk}-computed metrics in a single pass.
+
+\solution{c12e5}{Local task runner \& file-change test watcher}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch12-ex/e5/watch-tests.sh
+set -euo pipefail
+
+oneshot=0
+[[ "${1:-}" == "-o" ]] && { oneshot=1; shift; }
+src="${1:?Usage: ${0##*/} [-o] SRC_DIR TEST_CMD}"
+test_cmd="${2:?Missing TEST_CMD}"
+
+if (( oneshot == 1 )); then
+    bash -c "$test_cmd"
+    exit $?
+fi
+
+trap 'printf "\n[watcher] Stopped cleanly.\n" >&2; exit 0' INT TERM
+
+fingerprint() {
+    # Linux equivalent of stat -f '%m %z %N': stat -c '%Y %s %n'
+    find "$src" -type f -print0 | sort -z | xargs -0 stat -f '%m %z %N' 2>/dev/null | shasum -a 256
+}
+
+last=""
+while true; do
+    curr="$(fingerprint)"
+    if [[ "$curr" != "$last" ]]; then
+        last="$curr"
+        if bash -c "$test_cmd"; then
+            printf '[%s] PASS\n' "$(date +%H:%M:%S)"
+        else
+            rc=$?
+            printf '[%s] FAIL (exit %d)\n' "$(date +%H:%M:%S)" "$rc" >&2
+        fi
+    fi
+    sleep 1
+done
+\end{lstlisting}
+\textbf{Explanation:} Combining \texttt{find -print0 | sort -z | xargs -0 stat -f '\%m \%z \%N' | shasum -a 256} hashes every file's modification timestamp (\texttt{\%m}), byte size (\texttt{\%z}) and path (\texttt{\%N}) into one 64-character digest, detecting added, deleted and edited files (including names with spaces!) without requiring any third-party watcher daemon.
+
+\solution{c12e6}{Final Capstone: End-to-End Mini CI/CD Pipeline}
+\begin{warningbox}[Warning: scope \texttt{rm -rf} to validated release subdirectories]
+Always assert \texttt{\$work} and \texttt{\$tag} are non-empty before replacing \texttt{"\$work/releases/\$tag"}.
+\end{warningbox}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch12-ex/e6/ci-pipeline.sh
+set -euo pipefail
+
+tmpdir=""; test_pid=""
+cleanup() {
+    [[ -n "${test_pid:-}" ]] && kill -0 "$test_pid" 2>/dev/null && kill "$test_pid" 2>/dev/null || true
+    [[ -n "${tmpdir:-}" && -d "$tmpdir" ]] && rm -rf -- "$tmpdir" || true
+}
+trap cleanup EXIT
+log() { printf '[ci] %s\n' "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+dry_run=0
+[[ "${1:-}" == "-n" ]] && { dry_run=1; shift; }
+remote="${1:?Usage: ${0##*/} [-n] REMOTE_GIT WORK_ROOT}"
+work="${2:?Missing WORK_ROOT}"
+
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/ci.XXXXXX")"
+git clone --quiet "$remote" "$tmpdir/repo"
+commit="$(git -C "$tmpdir/repo" rev-parse --short HEAD)"
+cfg="$tmpdir/repo/config.json"
+[[ -f "$cfg" && -f "$tmpdir/repo/public/health.json" ]] || die "Missing config.json or public/health.json"
+
+read -r svc ver < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["service"], d["version"])' "$cfg")
+tag="${svc}-${ver}"
+log "Checked out $tag (commit $commit)"
+
+if (( dry_run == 1 )); then
+    log "DRY RUN: would package $tag.tar.gz, verify SHA-256, smoke-test, and switch $work/current -> releases/$tag"
+    exit 0
+fi
+
+mkdir -p "$work/artifacts" "$work/releases"
+art="$work/artifacts/$tag.tar.gz"
+COPYFILE_DISABLE=1 tar -czf "$art" -C "$tmpdir/repo" config.json public
+(cd "$work/artifacts" && shasum -a 256 "$tag.tar.gz" > "$tag.tar.gz.sha256" && shasum -a 256 -c "$tag.tar.gz.sha256" >/dev/null)
+sha256="$(awk '{print $1}' "$art.sha256")"
+
+rel_dir="$work/releases/$tag"
+rm -rf -- "$rel_dir" && mkdir -p "$rel_dir"
+tar -xzf "$art" -C "$rel_dir"
+
+python3 -m http.server 18096 --bind 127.0.0.1 --directory "$rel_dir/public" >/dev/null 2>&1 &
+test_pid=$!
+sleep 0.4
+curl -fsS 'http://127.0.0.1:18096/health.json' | grep -q '"ok"' || die "Smoke test failed for $tag"
+kill "$test_pid" 2>/dev/null || true; test_pid=""
+
+ln -sfh "releases/$tag" "$work/current"
+printf '{"ts":"%s","service":"%s","version":"%s","commit":"%s","sha256":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$svc" "$ver" "$commit" "$sha256" >> "$work/deployments.jsonl"
+log "DEPLOYED $tag -> $(readlink "$work/current")"
+\end{lstlisting}
+\textbf{Setup \& verification transcript (for testing in your practice folder):}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12-ex/e6 && cd ~/terminal-practice/ch12-ex/e6
+$ git init --bare -b main remote.git && git clone remote.git service-dev
+$ cd service-dev && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ mkdir -p public
+$ echo '{"service":"catalog","version":"1.0.0","port":18095}' > config.json
+$ echo '<h1>Catalog 1.0</h1>' > public/index.html
+$ echo '{"status":"ok","version":"1.0.0"}' > public/health.json
+$ git add . && git commit -m "Release 1.0.0" && git push -u origin main
+$ cd ~/terminal-practice/ch12-ex/e6 && chmod u+x ci-pipeline.sh
+$ ./ci-pipeline.sh -n "$PWD/remote.git" "$PWD/prod"
+$ ./ci-pipeline.sh "$PWD/remote.git" "$PWD/prod"
+$ cd service-dev
+$ echo '{"service":"catalog","version":"1.1.0","port":18095}' > config.json
+$ echo '{"status":"ok","version":"1.1.0"}' > public/health.json
+$ git commit -am "Release 1.1.0" && git push
+$ cd ~/terminal-practice/ch12-ex/e6
+$ ./ci-pipeline.sh "$PWD/remote.git" "$PWD/prod"
+$ readlink prod/current && cat prod/deployments.jsonl
+\end{lstlisting}
+\textbf{Explanation:} Every piece of the book works in harmony: isolated \texttt{mktemp -d} checkout, structured JSON config extraction, clean cross-platform \texttt{COPYFILE\_DISABLE=1 tar} packaging, cryptographic \texttt{shasum -a 256} verification, live \texttt{curl -fsS} HTTP validation with \texttt{trap} server cleanup, atomic \texttt{ln -sfh} cutover, and append-only JSON Lines (\texttt{deployments.jsonl}) auditing!

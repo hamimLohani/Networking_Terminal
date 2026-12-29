@@ -1,0 +1,493 @@
+%% ============================================================
+%% Chapter 6: Permissions, users and processes
+%% ============================================================
+\chapter{Permissions, Users and Processes}
+\label{ch:perms}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item read every character of an \texttt{ls -l} permission string, including macOS \texttt{@} and \texttt{+} markers;
+  \item explain how \texttt{r}, \texttt{w} and \texttt{x} behave differently on files versus directories;
+  \item set permissions safely in both symbolic (\texttt{u+x}, \texttt{u=rwX,go=}) and octal (\texttt{755}, \texttt{644}, \texttt{600}) notation with \cmd{chmod};
+  \item check user and group identity with \cmd{id} and \cmd{groups}, understand \cmd{umask}, and use \cmd{sudo} responsibly;
+  \item inspect running processes and port usage on macOS with \cmd{ps}, \cmd{top}, \cmd{pgrep} and \cmd{lsof};
+  \item manage foreground and background jobs (\texttt{\&}, \key{Ctrl}+\key{Z}, \cmd{jobs}, \cmd{fg}, \cmd{bg}) and stop processes cleanly with \cmd{kill}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Users, groups and permissions}
+
+Unix was designed from day one so dozens of people and background services could share one machine without reading each other's
+private keys or overwriting system files. Even on your personal MacBook, dozens of system accounts (\texttt{\_windowserver},
+\texttt{\_spotlight}, \texttt{root}) run alongside your own account.
+
+\subsection*{Three identities for every file}
+
+Every file and directory has an \textbf{owner} (one user) and a \textbf{group} (a team of users). When you try to touch a file,
+macOS checks which of three buckets you fall into:
+
+\begin{enumerate}
+  \item \textbf{User (\texttt{u})} --- you are the file's owner (on macOS, your first personal account usually has UID \texttt{501}).
+  \item \textbf{Group (\texttt{g})} --- you are not the owner, but you belong to the file's group (by default \texttt{staff}, GID \texttt{20}).
+  \item \textbf{Others (\texttt{o})} --- everyone else on the system (\textbf{all}, \texttt{a}, means \texttt{u}, \texttt{g} and \texttt{o} together).
+\end{enumerate}
+
+The superuser \textbf{\texttt{root}} (UID \texttt{0}) bypasses normal permission checks (though on modern macOS even \texttt{root}
+cannot modify paths protected by System Integrity Protection, such as \texttt{/System} and \texttt{/bin}).
+
+\subsection*{Reading the permission string}
+
+Look at the first column of \texttt{ls -l}:
+
+\begin{lstlisting}
+  -  rwx  r-x  r--  @
+  |  \_/  \_/  \_/  |
+type  u    g    o   macOS extended attributes (@) or ACL (+)
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Character 1 (type):} \texttt{-} regular file, \texttt{d} directory, \texttt{l} symbolic link.
+  \item \textbf{Characters 2--10:} three triplets (\texttt{u}, \texttt{g}, \texttt{o}), each showing \texttt{r} (read), \texttt{w} (write),
+        \texttt{x} (execute), or \texttt{-} if that permission is off.
+  \item \textbf{Optional character 11 (macOS):} \texttt{@} means the file carries macOS \emph{extended attributes} (viewable with \texttt{ls -l@} or \texttt{xattr -l});
+        \texttt{+} means it has an Access Control List (viewable with \texttt{ls -le}).
+\end{itemize}
+
+\subsection*{Files vs directories: the crucial difference}
+
+Beginners often assume \texttt{w} on a file controls whether it can be deleted, or wonder why a directory needs \texttt{x}. Memorise this table:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Bit} & \textbf{On a regular file} & \textbf{On a directory}\\
+\midrule
+\texttt{r} (4) & Read the file's contents (\texttt{cat}, \texttt{less}) & List the file names inside (\texttt{ls})\\
+\texttt{w} (2) & Modify or truncate the file's contents & Create, rename or \textbf{delete} files inside (requires \texttt{x} too)\\
+\texttt{x} (1) & Run the file as a program or script & Enter (\texttt{cd}) or access any file inside by path\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Octal numbers in 30 seconds}
+
+Each triplet is a 3-bit sum: \textbf{\texttt{r = 4}}, \textbf{\texttt{w = 2}}, \textbf{\texttt{x = 1}}, \textbf{\texttt{- = 0}}.
+Add the bits for \texttt{u}, \texttt{g} and \texttt{o} separately:
+
+\begin{itemize}
+  \item \texttt{rwxr-xr-x} $= (4+2+1)\,(4+0+1)\,(4+0+1) =$ \textbf{\texttt{755}} --- standard for directories, programs and scripts.
+  \item \texttt{rw-r--r--} $= (4+2+0)\,(4+0+0)\,(4+0+0) =$ \textbf{\texttt{644}} --- standard for normal text, source and data files.
+  \item \texttt{rw-------} $= (4+2+0)\,(0)\,(0) =$ \textbf{\texttt{600}} --- standard for private SSH keys, tokens and \texttt{.env} secrets.
+  \item \texttt{rwx------} $= (4+2+1)\,(0)\,(0) =$ \textbf{\texttt{700}} --- standard for private directories such as \texttt{\textasciitilde/.ssh}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 6]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06/vault
+$ cd ~/terminal-practice/ch06
+$ cat > greet.sh <<'EOF'
+#!/bin/sh
+echo "Hello from PID $$"
+EOF
+$ echo "API_TOKEN=secret-xyz" > vault/token.env
+$ echo "Public readme" > readme.txt
+\end{lstlisting}
+(\texttt{\$\$} inside a shell script expands to that shell process's own Process ID.)
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Identity, \texttt{umask} and \texttt{sudo}}
+
+\subsection{\texttt{id}, \texttt{groups}, \texttt{umask} and \texttt{sudo}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+id [username]
+groups [username]
+umask [-S] [mask]
+sudo command [args ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+id -un / id -u & Print only the effective user name / numeric UID.\\
+umask -S & Show the default creation permissions symbolically instead of as an octal subtraction mask.\\
+sudo -k & Forget your cached \texttt{sudo} password immediately.\\
+sudo -l & List what commands your account is allowed to run via \texttt{sudo}.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: think twice before running \texttt{sudo}]
+\texttt{sudo} (``superuser do'') runs a command as \texttt{root}. A typo with \texttt{sudo rm} or \texttt{sudo chown} can ruin permissions across
+your home directory or break installed tools. Never use \texttt{sudo} just because a normal command gave ``Permission denied'' inside your own
+project --- find out \emph{why} permission was denied instead! And \textbf{never} run \texttt{sudo brew ...} (Homebrew refuses and warns you).
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ id -un
+student
+$ id -u
+501
+$ groups
+staff everyone localaccounts admin com.apple.sharepoint.group.1
+$ umask
+022
+$ umask -S
+u=rwx,g=rx,o=rx
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Confirms your login name and numeric UID (\texttt{501} is the first administrator user created during macOS setup).
+  \item[5--6] Lists the groups you belong to; membership in \texttt{admin} is what grants permission to use \texttt{sudo} on macOS.
+  \item[7--10] \texttt{umask 022} subtracts write (\texttt{2}) permission from group and others whenever a new file or folder is created:
+        new directories start at $777 - 022 = \texttt{755}$, and new files (which never start executable) start at $666 - 022 = \texttt{644}$.
+\end{itemize}
+
+\begin{macbox}
+On Linux, user accounts start at UID \texttt{1000} and are listed directly in \texttt{/etc/passwd}, managed with \texttt{useradd}/\texttt{usermod}.
+On macOS, \texttt{/etc/passwd} lists only system daemons; real Mac accounts start at UID \texttt{501} and live in Open Directory
+(queried with \texttt{dscl . -list /Users}, though you rarely need to touch it).
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Changing permissions and ownership: \texttt{chmod} and \texttt{chown}}
+
+\subsection{\texttt{chmod} --- change file modes}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+chmod [-R] [-v] symbolic-mode file ...     # e.g. u+x, go-rwx, u=rwX,go=rX
+chmod [-R] [-v] octal-mode file ...        # e.g. 755, 644, 600, 700
+\end{lstlisting}
+
+\cmdpart{Key options and mode operators}
+\begin{optiontable}
+-R & Recursive: apply to a directory and everything inside it.\\
+-v & Verbose: print every file whose mode changes.\\
++ / - / = & Add permission / remove permission / set exact permission.\\
+X \textrm{(capital X)} & Execute \emph{only} on directories (and files already executable). Essential with \texttt{-R}!\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{chmod -R} with octal numbers breaks trees]
+Running \texttt{chmod -R 644 folder} removes the \texttt{x} bit from \texttt{folder} and every subdirectory inside it, locking you out of
+\texttt{cd folder}! Running \texttt{chmod -R 755 folder} marks every plain text file and image inside as an executable program. When changing
+a directory tree recursively, always use symbolic modes with capital \texttt{X}, such as \texttt{chmod -R u=rwX,go=rX folder}, and \textbf{never}
+use \texttt{chmod 777} (which lets every account and compromised process edit or execute your files).
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ls -l greet.sh vault/token.env
+-rw-r--r--  1 student  staff  35 Dec 29 19:00 greet.sh
+-rw-r--r--  1 student  staff  21 Dec 29 19:00 vault/token.env
+$ ./greet.sh
+zsh: permission denied: ./greet.sh
+$ chmod u+x greet.sh
+$ ls -l greet.sh
+-rwxr--r--  1 student  staff  35 Dec 29 19:00 greet.sh
+$ ./greet.sh
+Hello from PID 48210
+$ chmod 700 vault && chmod 600 vault/token.env
+$ ls -ld vault vault/token.env
+drwx------  3 student  staff  96 Dec 29 19:00 vault
+-rw-------  1 student  staff  21 Dec 29 19:00 vault/token.env
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Newly created files are \texttt{644} (\texttt{rw-r--r--}): readable, not executable, and world-readable.
+  \item[4--5] Typing \texttt{./greet.sh} asks the kernel to run the file directly (the leading \texttt{./} tells zsh ``in this folder'',
+        since \texttt{.} is never on \texttt{PATH} for security). Without \texttt{x}, the kernel refuses.
+  \item[6--10] \texttt{chmod u+x} adds execute permission for the owner; now \texttt{./greet.sh} runs cleanly.
+  \item[11--14] Locks down both the \texttt{vault} directory (\texttt{700}) and the secret file inside (\texttt{600}) so no other account can list or read it.
+\end{itemize}
+
+\subsection{\texttt{chown} and macOS extended attributes (\texttt{xattr})}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+chown [-R] user[:group] file ...      # usually requires sudo to change owner
+chgrp [-R] group file ...
+xattr -l file                         # macOS: inspect extended attributes (@)
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ls -l readme.txt
+-rw-r--r--  1 student  staff  14 Dec 29 19:00 readme.txt
+$ xattr -w com.example.note "demo" readme.txt
+$ ls -l@ readme.txt
+-rw-r--r--@ 1 student  staff  14 Dec 29 19:00 readme.txt
+        com.example.note         4 
+$ xattr -d com.example.note readme.txt
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] No \texttt{@} symbol initially. Note that changing ownership to another user (\texttt{sudo chown root readme.txt}) requires \texttt{sudo},
+        so you mainly use \texttt{sudo chown -R "\$(id -un)":staff folder} to reclaim files accidentally created as \texttt{root}.
+  \item[3--6] Attaches a harmless demo attribute; \texttt{ls -l@} reveals the \texttt{@} marker and attribute name. When you download a CLI tool
+        from a browser, macOS attaches \texttt{com.apple.quarantine} in this exact way so Gatekeeper checks it on first launch.
+  \item[7] Removes the demo attribute. (Never delete \texttt{com.apple.quarantine} from a downloaded binary unless you verified its checksum and trust the publisher!)
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Processes, ports and job control}
+
+Every running program is a \textbf{process} identified by a unique integer \textbf{PID} (Process ID) and started by a parent process (\textbf{PPID}).
+Process \texttt{1} on macOS is \texttt{launchd}, the ancestor of everything else (on Linux it is usually \texttt{systemd}).
+
+\subsection{\texttt{ps}, \texttt{top}, \texttt{pgrep} and \texttt{lsof} --- inspecting processes}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ps [aux] [-m | -r] [-o pid,ppid,%cpu,%mem,comm]
+top -o cpu [-l 1 -n 5]
+pgrep [-fl] pattern
+lsof -i :PORT
+\end{lstlisting}
+
+\cmdpart{Key options (macOS)}
+\begin{optiontable}
+ps aux & Show every process on the Mac with user, PID, CPU\%, MEM\% and command.\\
+ps aux -r / -m & (BSD \texttt{ps}) Sort by CPU usage (\texttt{-r}) or memory usage (\texttt{-m}).\\
+top -o cpu / rsize & Live monitor sorted by CPU or resident memory (\key{q} quits).\\
+top -l 1 -n 5 & Non-interactive snapshot of the top 5 processes (macOS).\\
+pgrep -fl name & Find PIDs matching \texttt{name}, matching and printing the full command line.\\
+lsof -i :8080 & Show which process is listening on or connected to TCP/UDP port \texttt{8080}.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ps -o pid,ppid,stat,comm
+  PID  PPID STAT COMM
+47900 47895 Ss   -zsh
+$ python3 -m http.server 8765 >/dev/null 2>&1 &
+[1] 48312
+$ pgrep -fl http.server
+48312 /usr/bin/python3 -m http.server 8765
+$ lsof -i :8765
+COMMAND   PID    USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+Python  48312 student    3u  IPv6 0x8a91f20001234567      0t0  TCP *:8765 (LISTEN)
+$ kill 48312
+[1]  + terminated  python3 -m http.server 8765 > /dev/null 2>&1
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Prints just the current terminal's processes with chosen columns: \texttt{-zsh} has PID \texttt{47900}.
+  \item[4--5] Starts Python's built-in web server on localhost port \texttt{8765} \textbf{in the background} (\texttt{\&} at the end of the line), silencing output.
+        zsh prints job number \texttt{[1]} and OS PID \texttt{48312}, and gives your prompt back immediately.
+  \item[6--7] \texttt{pgrep -fl} locates the PID and full command line without needing \texttt{ps aux | grep ...} (which awkwardly matches the \texttt{grep} process itself!).
+  \item[8--10] \texttt{lsof -i :8765} (``list open files / internet'') answers the classic developer question \emph{``Why does my app say Address already in use on port 8765?''}: PID \texttt{48312} is listening (\texttt{LISTEN}).
+  \item[11--12] \texttt{kill 48312} politely asks PID \texttt{48312} to shut down; zsh notifies you that job \texttt{[1]} terminated.
+\end{itemize}
+
+\begin{macbox}
+\begin{itemize}
+  \item \textbf{\texttt{ps} sorting:} Linux tutorials write \texttt{ps aux --sort=-\%mem}. BSD \texttt{ps} on macOS rejects \texttt{--sort}; use \texttt{ps aux -m} (memory) or \texttt{ps aux -r} (CPU).
+  \item \textbf{\texttt{top} flags:} Linux uses \texttt{top -b -n 1} for batch mode; macOS rejects \texttt{-b} and uses \texttt{top -l 1} (note: the very first sample in \texttt{top -l 1} reports cumulative CPU; use \texttt{top -l 2 -n 5 | tail -n 18} for instantaneous CPU\%).
+  \item \textbf{Port lookup:} Linux tutorials use \texttt{ss -tulpn} or \texttt{netstat -tulpn}. \texttt{ss} does not exist on macOS and BSD \texttt{netstat} takes completely different flags (and does not show PIDs easily). On macOS, \textbf{\texttt{lsof -i :PORT}} (or \texttt{lsof -iTCP -sTCP:LISTEN -P -n}) is the gold standard.
+\end{itemize}
+\end{macbox}
+
+\subsection{Job control and signals: \texttt{jobs}, \texttt{fg}, \texttt{bg}, \texttt{kill} and \texttt{pkill}}
+
+Despite its dramatic name, \texttt{kill} simply sends a \textbf{signal} to a process. The three signals you use most are:
+\begin{itemize}
+  \item \textbf{\texttt{SIGTERM} (\texttt{15}, the default for \texttt{kill PID}):} ``Please clean up open files, flush buffers and exit.'' Always try this first!
+  \item \textbf{\texttt{SIGINT} (\texttt{2}, sent by \key{Ctrl}+\key{C}):} Interrupt a foreground command.
+  \item \textbf{\texttt{SIGKILL} (\texttt{9}, \texttt{kill -9 PID}):} The kernel destroys the process immediately --- it \emph{cannot} save data, delete lock files or close database transactions. Last resort only!
+\end{itemize}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+command &                 # start command in the background
+jobs [-l]                 # list jobs managed by this shell tab
+fg [%n] / bg [%n]         # bring job n to foreground / resume paused job n in background
+kill [-TERM | -9] PID     # send signal to PID (or %job, e.g. kill %1)
+pkill [-f] pattern        # send signal to processes matching pattern
+\end{lstlisting}
+
+\begin{warningbox}[Warning: \texttt{kill -9}, \texttt{pkill} and \texttt{killall}]
+Always verify the exact PID with \texttt{ps} or \texttt{pgrep -fl} before killing anything. Prefer \texttt{kill PID} (\texttt{SIGTERM}) first and wait a few
+seconds; use \texttt{kill -9 PID} only if the process is truly wedged. Be extra careful with \texttt{pkill} and \texttt{killall}: they signal \emph{every}
+matching process owned by you at once (e.g. \texttt{killall Python} stops every Python script on your Mac!). Run \texttt{pgrep -fl pattern} first to preview what \texttt{pkill -f pattern} would hit.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ sleep 120
+^Z
+zsh: suspended  sleep 120
+$ jobs -l
+[1]  + 48450 suspended  sleep 120
+$ bg %1
+[1]  + 48450 continued  sleep 120
+$ jobs
+[1]  + running    sleep 120
+$ kill %1
+[1]  + terminated  sleep 120
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Starts \texttt{sleep 120} in the foreground (blocking the prompt). Pressing \key{Ctrl}+\key{Z} sends \texttt{SIGTSTP}, freezing the process in memory and returning your prompt. (Handy when you are inside \texttt{vim} and want to run a quick shell command, then return with \texttt{fg}!)
+  \item[4--5] \texttt{jobs -l} shows job ID \texttt{[1]}, PID \texttt{48450}, and state \texttt{suspended}.
+  \item[6--9] \texttt{bg \%1} unfreezes job 1 so it continues running in the background. (\texttt{fg \%1} would instead bring it back to the foreground.)
+  \item[10--11] \texttt{kill \%1} sends \texttt{SIGTERM} to job 1 using its shell job specifier \texttt{\%1}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[``Fixing'' permission errors with \texttt{chmod 777}.] Opens files to tampering, and OpenSSH flatly \emph{refuses} to use keys whose permissions are wider than \texttt{600}!
+    \emph{Fix:} \texttt{755} for executables/directories, \texttt{644} for ordinary files, \texttt{600}/\texttt{700} for secrets.
+  \item[Running \texttt{greet.sh} instead of \texttt{./greet.sh}.] Gives \texttt{command not found} because the current directory \texttt{.} is intentionally omitted from \texttt{PATH}.
+    \emph{Fix:} \texttt{./greet.sh} (after \texttt{chmod u+x greet.sh}), or \texttt{sh greet.sh}.
+  \item[Removing \texttt{x} from a directory.] \texttt{chmod 600 folder} stops even you from entering \texttt{folder}.
+    \emph{Fix:} \texttt{chmod 700 folder} (or \texttt{chmod -R u+rwX folder}).
+  \item[Confusing \key{Ctrl}+\key{Z} with \key{Ctrl}+\key{C}.] Pressing \key{Ctrl}+\key{Z} nine times leaves nine frozen jobs holding memory and ports open!
+    \emph{Fix:} check \texttt{jobs}; resume with \texttt{fg} and exit properly, or \texttt{kill \%1}.
+  \item[Using \texttt{ps aux | grep foo} and killing the \texttt{grep} PID.] The \texttt{grep} command often shows up in its own output.
+    \emph{Fix:} use \texttt{pgrep -fl foo}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 6 exercises]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex
+$ cd ~/terminal-practice/ch06-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c6e1}{Decode and encode permissions}
+Without running any command first, translate:
+(a) \texttt{-rwxr-x---}, \texttt{drwxr-xr-x}, \texttt{-rw-------} into three-digit octal numbers;
+(b) \texttt{750}, \texttt{640}, \texttt{644} into 9-character symbolic strings;
+(c) inside \texttt{\textasciitilde/terminal-practice/ch06-ex/e1} (\texttt{mkdir -p e1 \&\& cd e1}), create \texttt{run.sh}, \texttt{config.yml} and \texttt{id\_key}, apply \texttt{755}, \texttt{644} and \texttt{600} respectively, and verify both with \texttt{ls -l} and \texttt{stat -f "\%Lp \%Sp \%N" *}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c6e2}{Directory permission puzzle}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e2/box && cd ~/terminal-practice/ch06-ex/e2
+$ echo "treasure" > box/note.txt
+\end{lstlisting}
+Test two surprising Unix states on \texttt{box} (and restore \texttt{chmod 755 box} at the end!):
+(a) set \texttt{chmod 644 box} (read+write, \emph{no} execute). Try \texttt{ls box}, \texttt{ls -l box}, \texttt{cd box}, and \texttt{cat box/note.txt}. Explain what works and what fails;
+(b) set \texttt{chmod 111 box} (execute only, \emph{no} read). Try \texttt{ls box} and \texttt{cat box/note.txt}. Explain why one fails while the other succeeds!
+\end{exercise}
+
+\begin{exercise}{Easy}{c6e3}{Make a script runnable}
+In \texttt{\textasciitilde/terminal-practice/ch06-ex/e3} (\texttt{mkdir -p ~/terminal-practice/ch06-ex/e3 \&\& cd ~/terminal-practice/ch06-ex/e3}),
+create a file \texttt{whoami-report.sh} starting with \texttt{\#!/bin/sh} that prints your username (\texttt{id -un}), numeric UID (\texttt{id -u}),
+and current \texttt{umask}. Show what happens when you run \texttt{./whoami-report.sh} before \texttt{chmod}, grant owner-execute permission symbolically, and run it again.
+\end{exercise}
+
+\begin{exercise}{Medium}{c6e4}{Repair a broken project tree with capital X}
+Set up a messed-up tree where someone ran \texttt{chmod -R 777}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e4/app/{src,scripts}
+$ cd ~/terminal-practice/ch06-ex/e4
+$ touch app/README.md app/src/index.js
+$ printf '#!/bin/sh\necho ok\n' > app/scripts/deploy.sh
+$ chmod -R 777 app
+\end{lstlisting}
+Fix the permissions of \texttt{app} cleanly so that: all directories are \texttt{755}, all ordinary files (\texttt{README.md}, \texttt{index.js}) are \texttt{644}
+(not executable!), and \texttt{app/scripts/deploy.sh} is \texttt{755} --- using just three \texttt{chmod} commands (hint: reset strip execute bits from files first or set \texttt{a-x}, then use \texttt{u=rwX,go=rX}, then mark \texttt{deploy.sh} \texttt{u+x,go+x}). Verify with \texttt{ls -lR app}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c6e5}{Job control choreography}
+In \texttt{\textasciitilde/terminal-practice/ch06-ex}:
+(a) start two harmless background jobs: \texttt{sleep 180 \&} and \texttt{sleep 240 \&};
+(b) list your shell jobs together with their OS PIDs;
+(c) bring the \texttt{sleep 240} job to the foreground, suspend it with \key{Ctrl}+\key{Z}, and resume it in the background again;
+(d) terminate both jobs cleanly with \texttt{SIGTERM} using job specifiers (\texttt{\%1}, \texttt{\%2}) and confirm \texttt{jobs} is empty.
+\end{exercise}
+
+\begin{exercise}{Medium}{c6e6}{BSD vs GNU process monitoring}
+On your Mac:
+(a) write a command using \texttt{ps} that prints the top 6 memory-consuming processes showing only \texttt{PID}, \texttt{\%CPU}, \texttt{\%MEM} and \texttt{COMM};
+(b) give the Linux equivalent and explain why it fails on macOS;
+(c) capture a non-interactive snapshot of \texttt{top} into \texttt{\textasciitilde/terminal-practice/ch06-ex/top-snap.txt} showing the top 5 CPU consumers, and give the Linux flag difference.
+\end{exercise}
+
+\begin{exercise}{Hard}{c6e7}{Graceful shutdown with signal trapping}
+Set up a worker script that cleans up a lock file when stopped politely with \texttt{SIGTERM}, inside \texttt{\textasciitilde/terminal-practice/ch06-ex/e7}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e7 && cd ~/terminal-practice/ch06-ex/e7
+$ cat > worker.sh <<'EOF'
+#!/bin/sh
+touch worker.lock
+trap 'rm -f worker.lock; echo "Cleaned up lock!" >> worker.log; exit 0' TERM INT
+echo "Started PID $$" > worker.log
+while true; do sleep 1; done
+EOF
+$ chmod u+x worker.sh
+\end{lstlisting}
+(a) Start \texttt{./worker.sh \&}, verify \texttt{worker.lock} exists, stop it with polite \texttt{kill <PID>}, and check \texttt{worker.lock} and \texttt{worker.log}.
+(b) Start \texttt{./worker.sh \&} a second time, verify \texttt{worker.lock} exists, kill it brutally with \texttt{kill -9 <PID>}, and observe what happens to \texttt{worker.lock} and \texttt{worker.log}. Explain why \texttt{kill -9} must always be a last resort. Clean up \texttt{rm -f worker.lock} afterwards.
+\end{exercise}
+
+\begin{exercise}{Hard}{c6e8}{Real-world scenario: ``Address already in use'' \& leaked credentials}
+You join a project sprint and hit two blockers at once. Simulate them safely inside \texttt{\textasciitilde/terminal-practice/ch06-ex/e8}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e8/keys && cd ~/terminal-practice/ch06-ex/e8
+$ echo "FAKE-SSH-PRIVATE-KEY" > keys/deploy_ed25519
+$ chmod 644 keys/deploy_ed25519
+$ python3 -m http.server 8910 >/dev/null 2>&1 &
+\end{lstlisting}
+Now imagine you open a fresh terminal without knowing the background PID:
+(a) try starting \texttt{python3 -m http.server 8910} in the foreground and observe the \texttt{Address already in use} error;
+(b) use \texttt{lsof} to identify the exact process name and PID holding port \texttt{8910}, inspect its full command line with \texttt{ps -p <PID> -o pid,ppid,command}, stop it cleanly with \texttt{SIGTERM}, and confirm with \texttt{lsof -i :8910} that the port is free;
+(c) lock down both the \texttt{keys} directory and \texttt{keys/deploy\_ed25519} to the exact permissions OpenSSH demands, and verify with \texttt{stat -f "\%Lp \%N" keys keys/deploy\_ed25519}.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Permissions, Users and Processes}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.40\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command / mode} & \textbf{What it does}\\
+\cheatgroup{Permission modes}
+r=4, w=2, x=1, -=0 & Add per triplet (user, group, others)\\
+755 (rwxr-xr-x) \textrm{/} 644 (rw-r--r--) & Standard directories \& scripts / standard files\\
+700 (rwx------) \textrm{/} 600 (rw-------) & Private directories (\texttt{\textasciitilde/.ssh}) / private keys \& secrets\\
+\textrm{Dir bits:} r=ls, w=create/del, x=cd & Deleting a file requires \texttt{w+x} on its \emph{directory}!\\
+\cheatgroup{chmod, chown, identity}
+chmod u+x script.sh & Make script executable by owner (run as \texttt{./script.sh})\\
+chmod 600 secret.env & Owner read/write only\\
+chmod -R u=rwX,go=rX dir & Recursive fix: \texttt{X} adds \texttt{x} only to dirs/executables\\
+ls -l@ \textrm{/} xattr -l f & Inspect macOS extended attributes (\texttt{@})\\
+id \textrm{/} id -un \textrm{/} groups & User/group IDs (macOS users start at UID 501)\\
+umask \textrm{/} umask -S & Default permission mask (usually \texttt{022})\\
+sudo cmd \textrm{/} sudo -k & Run one command as \texttt{root} / drop cached credential\\
+\cheatgroup{Inspecting processes and ports (macOS)}
+ps aux -r \textrm{/} ps aux -m & All processes sorted by CPU (\texttt{-r}) or memory (\texttt{-m})\\
+ps -o pid,ppid,\%cpu,\%mem,comm & Custom columns for current shell's processes\\
+top -o cpu \textrm{/} top -l 1 -n 5 & Live monitor (\texttt{q} quits) / one-shot snapshot (macOS)\\
+pgrep -fl pattern & Search running PIDs + full command lines\\
+lsof -i :8080 & Find which PID holds TCP/UDP port 8080 (macOS)\\
+\cheatgroup{Job control and signals}
+cmd \& & Start command in the background\\
+Ctrl-Z \textrm{/} Ctrl-C & Suspend (\texttt{SIGTSTP}) / interrupt (\texttt{SIGINT}) foreground job\\
+jobs -l \textrm{/} fg \%1 \textrm{/} bg \%1 & List jobs+PIDs / foreground job 1 / background job 1\\
+kill PID \textrm{/} kill \%1 & Polite shutdown (\texttt{SIGTERM}, 15) --- always try first!\\
+kill -9 PID & Forced kernel kill (\texttt{SIGKILL}, 9) --- no cleanup, last resort\\
+pkill -f pattern & Send \texttt{SIGTERM} to matching processes (preview with \texttt{pgrep -fl}!)\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} use \texttt{ps aux -m/-r} (no \texttt{--sort}), \texttt{top -l 1} (no \texttt{-b}), and \texttt{lsof -i :PORT} (no \texttt{ss -tulpn}); never \texttt{chmod 777}.
+\end{cheatsheet}

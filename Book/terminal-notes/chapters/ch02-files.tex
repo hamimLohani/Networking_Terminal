@@ -1,0 +1,1073 @@
+%% ============================================================
+%% Chapter 2: Navigation and file management
+%% ============================================================
+\chapter{Navigation and File Management}
+\label{ch:files}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item describe the macOS file system tree and the important directories in it;
+  \item tell absolute paths from relative paths and use \texttt{.}, \texttt{..}, \texttt{\textasciitilde} and \texttt{-};
+  \item move around with \cmd{cd}, \cmd{pwd}, \cmd{pushd} and \cmd{popd};
+  \item list files with \cmd{ls} and read its long format;
+  \item create, copy, move, rename and delete files and directories safely;
+  \item use wildcards (globs) and brace expansion to work on many files at once;
+  \item create symbolic links and inspect files with \cmd{file}, \cmd{stat}, \cmd{du} and \cmd{df};
+  \item bridge the terminal and the Finder with \cmd{open}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{The file system tree}
+
+All files on a Unix system live in a single upside-down tree. The top is called
+the \textbf{root directory} and is written as a single slash: \texttt{/}.
+Directories (the Unix word for folders) contain files and further directories.
+External drives and disk images do not get letters like \texttt{C:}; they appear
+as directories under \texttt{/Volumes}.
+
+\begin{lstlisting}
+/
+|-- Applications          apps you see in Launchpad
+|-- Library               system-wide settings and support files
+|-- System                macOS itself (read-only, protected)
+|-- Users
+|   |-- Shared
+|   `-- student           your home directory  (~)
+|       |-- Desktop
+|       |-- Documents
+|       |-- Downloads
+|       |-- Library       your app settings (hidden in Finder)
+|       `-- terminal-practice
+|-- Volumes               mounted disks, USB sticks, disk images
+|-- bin, sbin, usr        core Unix programs (ls, cp, zsh, ...)
+|-- opt
+|   `-- homebrew          Homebrew on Apple silicon (Chapter 10)
+|-- private
+|   |-- etc, tmp, var     real locations of /etc, /tmp, /var
+`-- tmp -> private/tmp    temporary files (a symbolic link)
+\end{lstlisting}
+
+\begin{notebox}[Note: The protected system volume]
+Since macOS Catalina, \texttt{/System} and most of \texttt{/usr} (except \texttt{/usr/local})
+are on a read-only volume protected by System Integrity Protection (SIP). Even
+\texttt{sudo} cannot change them. That is a good thing: you cannot break macOS by accident
+from the terminal. Your own files live under \texttt{/Users/<you>}.
+\end{notebox}
+
+\subsection*{Paths}
+
+A \textbf{path} names a location in the tree.
+
+\begin{description}
+  \item[Absolute path] starts with \texttt{/} and is spelled out from the root:
+    \texttt{/Users/student/Documents/cv.pdf}. It means the same thing no matter where you are.
+  \item[Relative path] does \emph{not} start with \texttt{/} and is interpreted from the
+    \textbf{current working directory}: if you are in \texttt{/Users/student}, then
+    \texttt{Documents/cv.pdf} refers to the same file as above.
+\end{description}
+
+Special names:
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Name} & \textbf{Meaning}\\
+\midrule
+\texttt{.} & The current directory\\
+\texttt{..} & The parent directory (one level up)\\
+\texttt{\textasciitilde} & Your home directory, e.g. \texttt{/Users/student}\\
+\texttt{\textasciitilde{}alice} & The home directory of user \texttt{alice}\\
+\texttt{-} & (only with \texttt{cd}) the previous directory\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Hidden files}
+
+Any file whose name starts with a dot, such as \texttt{.zshrc} or \texttt{.git}, is
+\textbf{hidden}: \texttt{ls} and Finder do not show it unless asked. Configuration files
+are usually hidden so they do not clutter your home directory. In Finder,
+\key{Cmd}+\key{Shift}+\key{.} toggles hidden files. You will also meet \texttt{.DS\_Store}
+files, which Finder creates to remember window settings; they are harmless.
+
+\subsection*{Names, case and spaces}
+
+\begin{itemize}
+  \item Extensions such as \texttt{.txt} are only part of the name; Unix does not need them.
+        The \texttt{file} command looks at the content to tell you what a file really is.
+  \item The default macOS file system (APFS) is \textbf{case-insensitive but case-preserving}:
+        \texttt{Notes.txt} and \texttt{notes.txt} are the \emph{same} file, but the name keeps the capitals you typed.
+        Linux file systems are case-sensitive, so code that works on your Mac can break on a server
+        if you get the case wrong in an \texttt{import} or a path.
+  \item Spaces are allowed in names, but the shell uses spaces to separate arguments.
+        You must quote such names (\texttt{"My Notes.txt"}) or escape the space
+        (\lstinline|My\ Notes.txt|). Tab completion adds the backslashes for you.
+        In your own projects prefer \texttt{my-notes.txt} or \texttt{my\_notes.txt}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 2]
+These commands build a small project tree used by every worked example below.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02
+$ cd ~/terminal-practice/ch02
+$ mkdir -p project/src project/docs project/tests
+$ touch project/src/main.py project/src/utils.py
+$ touch project/docs/guide.md project/tests/test_main.py
+$ echo "# My Project" > project/README.md
+$ echo "secret=123" > project/.env
+\end{lstlisting}
+\texttt{touch} creates empty files. \texttt{echo "..." > file} writes a line of text
+into a file, replacing anything that was there (redirection is explained in
+Chapter~\ref{ch:pipes}). Only run this inside \texttt{\textasciitilde/terminal-practice/ch02}.
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Moving around}
+
+\subsection{\texttt{pwd} --- print working directory}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+pwd [-L | -P]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-L & Logical path, keeping symbolic links as you followed them (default).\\
+-P & Physical path, with all symbolic links resolved.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ pwd
+/Users/student/terminal-practice/ch02
+$ cd /tmp
+$ pwd
+/tmp
+$ pwd -P
+/private/tmp
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Prints the absolute path of the current directory.
+  \item[3--5] After moving to \texttt{/tmp}, \texttt{pwd} shows the path as you typed it.
+  \item[6--7] \texttt{-P} reveals that on macOS \texttt{/tmp} is a symbolic link to \texttt{/private/tmp}.
+\end{itemize}
+
+\subsection{\texttt{cd} --- change directory}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+cd [directory]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+cd & With no argument: go to your home directory.\\
+cd - & Go back to the previous directory (and print it).\\
+cd .. & Go up one level.\\
+cd -P dir & Resolve symbolic links while changing directory.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cd ~/terminal-practice/ch02/project
+$ cd src
+$ pwd
+/Users/student/terminal-practice/ch02/project/src
+$ cd ../docs
+$ pwd
+/Users/student/terminal-practice/ch02/project/docs
+$ cd -
+~/terminal-practice/ch02/project/src
+$ cd
+$ pwd
+/Users/student
+$ cd ~/terminal-practice/ch02
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] An absolute path (the \texttt{\textasciitilde} expands to \texttt{/Users/student}).
+  \item[2] A relative path: \texttt{src} inside the current directory.
+  \item[5] \texttt{..} goes up to \texttt{project}, then down into \texttt{docs} --- in one step.
+  \item[8--9] \texttt{cd -} jumps back to where you were and prints the directory (zsh abbreviates home as \texttt{\textasciitilde}).
+  \item[10--12] Plain \texttt{cd} always takes you home.
+  \item[13] Return to the practice folder for the next examples.
+\end{itemize}
+
+\begin{tipbox}[Tip: zsh conveniences]
+With \texttt{setopt AUTO\_CD} in your \texttt{.zshrc} (Chapter~\ref{ch:config}) you can type a
+directory name on its own to \texttt{cd} into it. \texttt{cd -<Tab>} in zsh shows a numbered list of
+recently visited directories when \texttt{AUTO\_PUSHD} is set.
+\end{tipbox}
+
+\subsection{\texttt{pushd}, \texttt{popd}, \texttt{dirs} --- a stack of directories}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+pushd directory     # remember where you are, then cd
+popd                # cd back to the last remembered directory
+dirs -v             # show the stack with numbers
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ pushd project/src
+~/terminal-practice/ch02/project/src ~/terminal-practice/ch02
+$ pushd ../tests
+~/terminal-practice/ch02/project/tests ~/terminal-practice/ch02/project/src ~/terminal-practice/ch02
+$ dirs -v
+0       ~/terminal-practice/ch02/project/tests
+1       ~/terminal-practice/ch02/project/src
+2       ~/terminal-practice/ch02
+$ popd
+~/terminal-practice/ch02/project/src ~/terminal-practice/ch02
+$ popd
+~/terminal-practice/ch02
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] \texttt{pushd} changes directory and pushes the old one onto a stack, then prints the stack (newest first).
+  \item[3--4] A second \texttt{pushd} adds another entry.
+  \item[5--8] \texttt{dirs -v} lists the stack with index numbers; entry 0 is where you are now.
+  \item[9--12] Each \texttt{popd} removes the top entry and returns to the next one --- useful in scripts that must return to where they started.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Listing files}
+
+\subsection{\texttt{ls} --- list directory contents}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ls [options] [file-or-directory ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-l & Long format: permissions, owner, size, date.\\
+-a & All files, including hidden ones and \texttt{.} and \texttt{..}.\\
+-A & Almost all: hidden files, but not \texttt{.} and \texttt{..}.\\
+-h & Human-readable sizes (\texttt{4.0K}, \texttt{1.2M}); use with \texttt{-l}.\\
+-t & Sort by modification time, newest first.\\
+-S & Sort by size, largest first.\\
+-r & Reverse the sort order.\\
+-R & Recursive: list subdirectories too.\\
+-d & List a directory itself, not its contents.\\
+-1 & One name per line.\\
+-F & Mark types: \texttt{/} directory, \texttt{*} executable, \texttt{@} symlink.\\
+-G & Colour output (BSD; GNU uses \texttt{--color=auto}).\\
+-@ & (macOS) Show extended attributes in long format.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ls project
+README.md docs      src       tests
+$ ls -F project
+README.md docs/     src/      tests/
+$ ls -la project
+total 16
+drwxr-xr-x  7 student  staff  224 Dec 29 18:10 .
+drwxr-xr-x  3 student  staff   96 Dec 29 18:10 ..
+-rw-r--r--  1 student  staff   11 Dec 29 18:10 .env
+-rw-r--r--  1 student  staff   13 Dec 29 18:10 README.md
+drwxr-xr-x  3 student  staff   96 Dec 29 18:10 docs
+drwxr-xr-x  4 student  staff  128 Dec 29 18:10 src
+drwxr-xr-x  3 student  staff   96 Dec 29 18:10 tests
+$ ls -R project
+README.md docs      src       tests
+
+project/docs:
+guide.md
+
+project/src:
+main.py  utils.py
+
+project/tests:
+test_main.py
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Plain \texttt{ls} shows visible names in columns, sorted alphabetically (capitals first).
+  \item[3--4] \texttt{-F} appends \texttt{/} to directories, so you can tell them apart without colour.
+  \item[5] \texttt{-l} long format plus \texttt{-a} all files.
+  \item[6] \texttt{total} is the disk space used, in 512-byte blocks on macOS.
+  \item[7--13] One line per entry. Reading the \texttt{.env} line from left to right:
+    \begin{itemize}
+      \item \texttt{-rw-r--r--}: the first character is the type (\texttt{-} file, \texttt{d} directory,
+            \texttt{l} link); the next nine are permissions (Chapter~\ref{ch:perms}).
+      \item \texttt{1}: number of hard links.
+      \item \texttt{student staff}: owner and group.
+      \item \texttt{11}: size in bytes (\texttt{secret=123} plus a newline).
+      \item \texttt{Dec 29 18:10}: last modification time. Files older than six months show the year instead of the time.
+      \item \texttt{.env}: the name --- only visible because of \texttt{-a}.
+    \end{itemize}
+  \item[14--23] \texttt{-R} descends into each subdirectory and prints a heading for each.
+\end{itemize}
+
+\begin{macbox}
+On Linux you often see \texttt{ls --color=auto} and \texttt{ls -lh --group-directories-first}.
+The BSD \texttt{ls} uses \texttt{-G} for colour (or the \texttt{CLICOLOR=1} environment variable)
+and has no \texttt{--group-directories-first}. Newer macOS versions accept
+\texttt{--color=auto} as well (it appears in the usage line), but \texttt{-G} works on every version.
+In long format, macOS may show an \texttt{@} after the permissions (the file has extended
+attributes, such as ``downloaded from the internet'') or a \texttt{+} (it has an access control list).
+\end{macbox}
+
+\begin{tipbox}[Tip: Useful combinations]
+\texttt{ls -lhS} --- largest first, readable sizes. \texttt{ls -lt | head} --- ten most recently
+changed entries (pipes: Chapter~\ref{ch:pipes}). \texttt{ls -ld */} --- only the directories.
+\texttt{ls -lA} --- everything except \texttt{.} and \texttt{..}.
+\end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Creating files and directories}
+
+\subsection{\texttt{mkdir} --- make directories}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+mkdir [-p] [-v] [-m mode] directory ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-p & Create missing parent directories; no error if the directory exists.\\
+-v & Verbose: print each directory created.\\
+-m 700 & Set permissions at creation time (Chapter~\ref{ch:perms}).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ mkdir reports
+$ mkdir archive/2026/q4
+mkdir: archive/2026: No such file or directory
+$ mkdir -pv archive/2026/q4
+archive
+archive/2026
+archive/2026/q4
+$ mkdir -p webapp/{src,tests,docs}
+$ ls webapp
+docs  src   tests
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Creates one directory in the current folder. No output means success.
+  \item[2--3] Fails because the parents \texttt{archive} and \texttt{archive/2026} do not exist yet.
+  \item[4--7] \texttt{-p} creates the whole chain; \texttt{-v} reports each directory created.
+        (GNU \texttt{mkdir -v} prints \texttt{mkdir: created directory 'archive'} instead of the bare name.)
+  \item[8] \textbf{Brace expansion}: the shell turns \texttt{webapp/\{src,tests,docs\}} into three
+        arguments \emph{before} running \texttt{mkdir}. No spaces are allowed inside the braces.
+  \item[9--10] All three directories exist.
+\end{itemize}
+
+\subsection{\texttt{touch} --- create empty files or update timestamps}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+touch [-c] [-t [[CC]YY]MMDDhhmm[.SS]] file ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-c & Do not create the file if it does not exist.\\
+-t 202701151230 & Set the time to 15 Jan 2027, 12:30.\\
+-r ref & Copy the timestamp from the file \texttt{ref}.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ touch reports/jan.txt reports/feb.txt
+$ ls -l reports
+total 0
+-rw-r--r--  1 student  staff  0 Dec 29 18:20 feb.txt
+-rw-r--r--  1 student  staff  0 Dec 29 18:20 jan.txt
+$ touch -t 202601011200 reports/jan.txt
+$ ls -l reports/jan.txt
+-rw-r--r--  1 student  staff  0 Jan  1  2026 reports/jan.txt
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Creates two empty files (size 0).
+  \item[2--5] Both exist with the current time.
+  \item[6] Sets the modification time of \texttt{jan.txt} to 1 January 2026, 12:00. Handy for testing scripts that act on ``old'' files.
+  \item[7--8] Because the date is more than six months ago, \texttt{ls} shows the year instead of the time.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Copying, moving and deleting}
+
+\subsection{\texttt{cp} --- copy files and directories}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+cp [options] source target
+cp [options] source ... directory
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-R & Recursive: copy directories and everything inside them.\\
+-i & Ask before overwriting an existing file.\\
+-n & Never overwrite existing files.\\
+-v & Verbose: show each file copied.\\
+-p & Preserve modification time, permissions and ownership where possible.\\
+-a & Archive mode: same as \texttt{-pPR} (recursive, keep links and attributes).\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: cp overwrites without asking]
+If the target file already exists, \texttt{cp} replaces its contents silently. There is
+no undo and no Trash. Use \texttt{cp -i} (ask) or \texttt{cp -n} (never overwrite) when in doubt.
+Practise only inside \texttt{\textasciitilde/terminal-practice}.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cp project/README.md README.backup
+$ cp -v project/src/main.py project/src/utils.py reports/
+project/src/main.py -> reports/main.py
+project/src/utils.py -> reports/utils.py
+$ cp -i project/README.md README.backup
+overwrite README.backup? (y/n [n]) n
+not overwritten
+$ cp project/docs backup-docs
+cp: project/docs is a directory (not copied).
+$ cp -R project/docs backup-docs
+$ ls backup-docs
+guide.md
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Copies one file to a new name in the current directory.
+  \item[2--4] When the last argument is a directory, all sources are copied into it, keeping their names. \texttt{-v} shows each copy.
+  \item[5--7] With \texttt{-i}, \texttt{cp} asks before replacing; the default answer is no.
+  \item[8--9] Directories are not copied without \texttt{-R}.
+  \item[10--12] \texttt{-R} copies the directory tree. Because \texttt{backup-docs} did not exist, it is created as a copy of \texttt{docs}.
+\end{itemize}
+
+\begin{macbox}[macOS (BSD) vs GNU/Linux: trailing slashes in cp -R]
+On macOS, a trailing slash on the \emph{source} changes the meaning:
+\begin{itemize}
+  \item \texttt{cp -R project/docs dest} copies the directory \texttt{docs} \emph{into}
+        \texttt{dest}, giving \texttt{dest/docs/guide.md} (if \texttt{dest} already exists).
+  \item \texttt{cp -R project/docs/ dest} copies the \emph{contents} of \texttt{docs},
+        giving \texttt{dest/guide.md}.
+\end{itemize}
+GNU \texttt{cp} ignores the trailing slash and always behaves like the first form.
+\texttt{rsync} (Chapter~\ref{ch:network}) has the same ``slash means contents'' rule as BSD \texttt{cp}.
+Linux tutorials also use \texttt{cp -r}; macOS accepts \texttt{-r} but the man page
+recommends \texttt{-R}.
+\end{macbox}
+
+\subsection{\texttt{mv} --- move or rename}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+mv [options] source target
+mv [options] source ... directory
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-i & Ask before overwriting.\\
+-n & Never overwrite.\\
+-v & Verbose.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: mv can overwrite files]
+Like \texttt{cp}, \texttt{mv} silently replaces a target file that already exists.
+Use \texttt{mv -i} or \texttt{mv -n} while learning.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ mv README.backup README.old
+$ mv -v reports/main.py reports/utils.py archive/
+reports/main.py -> archive/main.py
+reports/utils.py -> archive/utils.py
+$ mv backup-docs archive/2026/
+$ ls archive/2026
+backup-docs q4
+$ mv -i README.old project/README.md
+overwrite project/README.md? (y/n [n]) n
+not overwritten
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Renaming is just moving to a new name in the same directory.
+  \item[2--4] Moves two files into \texttt{archive/}, keeping their names.
+  \item[5--7] Directories are moved the same way --- no \texttt{-R} needed, because \texttt{mv} only
+        changes where the entry lives (within the same disk it is instantaneous, whatever the size).
+  \item[8--10] \texttt{-i} stops you from overwriting the real \texttt{README.md}.
+\end{itemize}
+
+\begin{notebox}[Note: Changing only the case of a name]
+On a case-insensitive disk, \texttt{mv notes.txt Notes.txt} works on macOS
+(recent versions handle it directly). If a tool refuses, go via a temporary name:
+\texttt{mv notes.txt tmp.txt \&\& mv tmp.txt Notes.txt}. In a Git repository use
+\texttt{git mv} so Git notices the change (Chapter~\ref{ch:git}).
+\end{notebox}
+
+\subsection{\texttt{rm} and \texttt{rmdir} --- remove files and directories}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+rm [options] file ...
+rmdir directory ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-i & Ask before every removal.\\
+-I & Ask once if removing more than three files or recursing.\\
+-r \textrm{or} -R & Recursive: remove directories and their contents.\\
+-f & Force: never ask, ignore missing files. \textbf{Dangerous.}\\
+-v & Verbose: show what is removed.\\
+-d & Remove empty directories as well as files.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: rm deletes permanently]
+\texttt{rm} does \textbf{not} move files to the Trash. Deleted files are gone --- there is no
+undo. \texttt{rm -r} deletes whole directory trees and \texttt{rm -rf} does so without asking any
+questions. Before pressing Return:
+\begin{enumerate}
+  \item run \texttt{pwd} to be sure where you are;
+  \item run \texttt{ls} with exactly the same arguments to see what would be deleted;
+  \item prefer \texttt{rm -i} or \texttt{rm -I} while learning;
+  \item never run \texttt{rm} with \texttt{sudo} unless you completely understand why.
+\end{enumerate}
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ pwd
+/Users/student/terminal-practice/ch02
+$ ls reports
+feb.txt jan.txt
+$ rm -i reports/jan.txt
+remove reports/jan.txt? y
+$ rmdir reports
+rmdir: reports: Directory not empty
+$ rm -v reports/feb.txt
+reports/feb.txt
+$ rmdir reports
+$ ls -d archive/2026/q4
+archive/2026/q4
+$ rm -rv archive/2026/q4
+archive/2026/q4
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Check where you are first. Always.
+  \item[3--4] Look at what you are about to delete.
+  \item[5--6] \texttt{-i} asks for confirmation; answer \texttt{y} to delete.
+  \item[7--8] \texttt{rmdir} only removes \emph{empty} directories --- a built-in safety net.
+  \item[9--10] Remove the remaining file; \texttt{-v} prints its name.
+  \item[11] Now the directory is empty and \texttt{rmdir} succeeds silently.
+  \item[12--15] Preview with \texttt{ls -d}, then remove a directory with \texttt{-r}. \texttt{-v} lists everything removed.
+\end{itemize}
+
+\begin{warningbox}[Warning: deleting the whole practice folder]
+When you have finished the book you can remove all practice material with
+\begin{lstlisting}
+$ cd ~
+$ ls ~/terminal-practice
+$ rm -rI ~/terminal-practice
+\end{lstlisting}
+Type the path exactly; a stray space, as in \texttt{rm -rI \textasciitilde{} /terminal-practice}, would
+target your \emph{entire home directory}. \texttt{-I} asks once before starting, giving you a last chance.
+\end{warningbox}
+
+\begin{tipbox}[Tip: Deleting to the Trash]
+If you want a recoverable delete, move files to the Trash with Finder, or with
+\texttt{mv file \textasciitilde/.Trash/}. Homebrew also offers a \texttt{trash} command
+(\texttt{brew install trash}). These are safer habits than \texttt{rm -rf}.
+\end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Wildcards (globbing) and brace expansion}
+
+The shell expands special characters in words into lists of matching file names
+\emph{before} the command runs. The command never sees the \texttt{*}; it receives the
+list of names.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Pattern} & \textbf{Matches} & \textbf{Example}\\
+\midrule
+\texttt{*} & any number of characters (not a leading dot) & \texttt{*.md}\\
+\texttt{?} & exactly one character & \texttt{file?.txt}\\
+\texttt{[abc]} & one of the listed characters & \texttt{[Rr]eport.txt}\\
+\texttt{[0-9]} & one character in the range & \texttt{log[0-9].txt}\\
+\texttt{[!0-9]} & one character \emph{not} in the set (zsh: also \texttt{[\textasciicircum 0-9]}) & \texttt{[!.]*}\\
+\texttt{**/} & zsh: any depth of subdirectories & \texttt{**/*.py}\\
+\texttt{\{a,b\}} & brace expansion: generates both words (even if no file exists) & \texttt{\{src,docs\}}\\
+\texttt{\{1..5\}} & brace expansion: a sequence & \texttt{day\{1..5\}.txt}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cd ~/terminal-practice/ch02
+$ touch notes1.txt notes2.txt notes10.txt photo.jpg photo.png
+$ ls *.txt
+notes1.txt  notes10.txt notes2.txt
+$ ls notes?.txt
+notes1.txt notes2.txt
+$ ls photo.*
+photo.jpg photo.png
+$ echo **/*.py
+project/src/main.py project/src/utils.py project/tests/test_main.py
+$ echo day{1..3}.log
+day1.log day2.log day3.log
+$ ls *.pdf
+zsh: no matches found: *.pdf
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[2] Creates five test files.
+  \item[3--4] \texttt{*.txt} matches every name ending in \texttt{.txt}.
+  \item[5--6] \texttt{?} matches exactly one character, so \texttt{notes10.txt} is excluded.
+  \item[7--8] Same base name, any extension.
+  \item[9--10] zsh's recursive glob finds Python files at any depth. \texttt{echo} is a safe way to preview what a pattern expands to.
+  \item[11--12] Brace expansion generates words without checking that files exist.
+  \item[13--14] In zsh, a pattern that matches nothing is an \emph{error} and the command does not run.
+\end{itemize}
+
+\begin{macbox}[zsh vs bash: globs that match nothing]
+In bash a pattern with no match is passed to the command unchanged, so \texttt{ls *.pdf}
+reports \texttt{ls: *.pdf: No such file or directory}. zsh refuses to run the command and prints
+\texttt{zsh: no matches found}. This also bites when an argument merely \emph{contains}
+\texttt{?} or \texttt{*}, such as a URL: \texttt{curl https://x.com/?q=1} fails in zsh. Quote such arguments.
+The recursive \texttt{**} works out of the box in zsh; bash 4+ needs \texttt{shopt -s globstar},
+and the bash 3.2 shipped with macOS does not support it at all.
+\end{macbox}
+
+\begin{tipbox}[Tip: Preview before you act]
+Before \texttt{rm *.log} or \texttt{mv *.jpg photos/}, run \texttt{echo rm *.log}. The shell
+shows exactly which names the pattern expands to, and nothing happens.
+\end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Links}
+
+\subsection{\texttt{ln} --- create links}
+
+A \textbf{symbolic link} (symlink) is a small file that points to another path, like a
+Finder alias but understood by every Unix program. A \textbf{hard link} is a second name for
+the same data on disk; it is rarely needed in daily work.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ln -s target link-name     # symbolic link
+ln target link-name        # hard link
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-s & Create a symbolic link (almost always what you want).\\
+-f & Replace an existing link of the same name.\\
+-h & (BSD) Do not follow \texttt{link-name} if it is a link to a directory; use with \texttt{-f}.\\
+-v & Verbose.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ln -s project/docs/guide.md guide-link.md
+$ ls -l guide-link.md
+lrwxr-xr-x  1 student  staff  21 Dec 29 18:30 guide-link.md -> project/docs/guide.md
+$ echo "Read me first" > project/docs/guide.md
+$ cat guide-link.md
+Read me first
+$ mv project/docs/guide.md project/docs/manual.md
+$ cat guide-link.md
+cat: guide-link.md: No such file or directory
+$ mv project/docs/manual.md project/docs/guide.md
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Order matters: \emph{target first}, then the link's name (think ``\texttt{ln -s} what where'').
+  \item[2--3] The type letter is \texttt{l}; the arrow shows the stored path. The size (21) is the length of that path.
+  \item[4--6] Writing to the target and reading through the link shows the same content.
+  \item[7--9] Renaming the target breaks the link: it still points to the old path (a \emph{dangling} link).
+  \item[10] Putting the target back repairs the link.
+\end{itemize}
+
+\begin{notebox}[Note: Relative link targets]
+A relative target is interpreted relative to the \emph{link's} directory, not to where you
+were when you created it. \texttt{ln -s ../shared/config.yml app/config.yml} makes
+\texttt{app/config.yml} point to \texttt{shared/config.yml} next to \texttt{app}. If in doubt, use an absolute path.
+\end{notebox}
+
+%% ------------------------------------------------------------
+\section{Inspecting files and disks}
+
+\subsection{\texttt{file} --- what kind of file is this?}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+file [-b] file ...
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ file project/README.md photo.jpg /bin/ls project
+project/README.md: ASCII text
+photo.jpg:         empty
+/bin/ls:           Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64e:Mach-O 64-bit executable arm64e]
+project:           directory
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[2] A plain text file.
+  \item[3] The \texttt{.jpg} name is a lie: \texttt{touch} created it empty. \texttt{file} inspects the content, not the extension.
+  \item[4] A macOS program: a ``universal'' binary containing Intel and Apple silicon code.
+  \item[5] A directory.
+\end{itemize}
+
+\subsection{\texttt{stat} --- detailed file information}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+stat [-x] [-f format] file ...       # macOS (BSD)
+stat [-c format] file ...            # GNU/Linux
+\end{lstlisting}
+
+\cmdpart{Key options (macOS)}
+\begin{optiontable}
+-x & Verbose, Linux-like multi-line output.\\
+-f '\%z' & Custom format; \texttt{\%z} size in bytes, \texttt{\%N} name, \texttt{\%Sm} modification time, \texttt{\%Sp} permissions.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ stat -x project/README.md
+  File: "project/README.md"
+  Size: 13           FileType: Regular File
+  Mode: (0644/-rw-r--r--)         Uid: (  501/ student)  Gid: (   20/   staff)
+Device: 1,15   Inode: 12345678    Links: 1
+Access: Tue Dec 29 18:12:40 2026
+Modify: Tue Dec 29 18:10:02 2026
+Change: Tue Dec 29 18:10:02 2026
+ Birth: Tue Dec 29 18:10:02 2026
+$ stat -f "%N is %z bytes" project/README.md
+project/README.md is 13 bytes
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--9] \texttt{-x} prints everything: size, permissions in octal and symbolic form, owner and group IDs,
+        and four timestamps (last read, last content change, last metadata change, creation).
+        The format of this block varies slightly between macOS versions.
+  \item[10--11] A custom format, useful in scripts.
+\end{itemize}
+
+\begin{macbox}
+GNU \texttt{stat -c '\%s' file} prints the size in bytes on Linux; on macOS the equivalent is
+\texttt{stat -f '\%z' file}. A portable alternative for the size is \texttt{wc -c < file}.
+\end{macbox}
+
+\subsection{\texttt{du} and \texttt{df} --- disk usage and free space}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+du [-h] [-s] [-d depth] [path ...]
+df [-h] [path]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+du -s & Summarise: one total per argument.\\
+du -h & Human-readable sizes.\\
+du -d 1 & Show totals one level deep (GNU also accepts \texttt{--max-depth=1}).\\
+du -c & Print a grand total at the end.\\
+df -h & Free and used space per mounted volume, human-readable.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ du -sh project
+ 12K    project
+$ du -h -d 1 project
+4.0K    project/docs
+  0B    project/src
+  0B    project/tests
+ 12K    project
+$ df -h ~
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   460Gi   210Gi   230Gi    48%  2.1M  2.4G    0%   /System/Volumes/Data
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Total disk space used by \texttt{project}: \texttt{README.md}, \texttt{.env} and \texttt{docs/guide.md} (into which we wrote \texttt{"Read me first"} earlier) each occupy one 4\,KiB allocation block (\texttt{12K} total), whereas empty 0-byte files created with \texttt{touch} in \texttt{src/} and \texttt{tests/} allocate zero data blocks (\texttt{0B}).
+  \item[3--7] One line per subdirectory, then the total.
+  \item[8--10] \texttt{df} reports the volume that contains your home directory. On macOS your files live on the
+        \emph{Data} volume of the APFS container; the read-only system volume is listed separately when you run plain \texttt{df -h}.
+\end{itemize}
+
+\begin{tipbox}[Tip: What is filling my disk?]
+\texttt{du -sh * | sort -h} in a directory lists its entries from smallest to largest
+(\texttt{sort -h} understands \texttt{K}, \texttt{M}, \texttt{G}; see Chapter~\ref{ch:text}).
+For a graphical view, \texttt{brew install ncdu} gives an interactive browser.
+\end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Bridging terminal and Finder: \texttt{open}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+open [-a application] [-R] [-e] [-t] file-or-url ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+open . & Open the current directory in a Finder window.\\
+-a App & Open with a specific application.\\
+-R & Reveal the file in Finder (select it) instead of opening it.\\
+-e & Open with TextEdit.\\
+-t & Open with the default text editor.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ open .
+$ open project/README.md
+$ open -a "Visual Studio Code" project
+$ open -R project/docs/guide.md
+$ open https://developer.apple.com
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Shows the current directory in Finder. A great way to connect what you see in both worlds.
+  \item[2] Opens the file with its default app, exactly like double-clicking it.
+  \item[3] Opens the folder in VS Code (if installed; use the app's exact name). Quotes are needed because of the spaces.
+  \item[4] Opens a Finder window with the file selected.
+  \item[5] Opens the URL in your default browser.
+\end{itemize}
+
+\begin{macbox}
+\texttt{open} is macOS-only. On Linux desktops the closest equivalent is \texttt{xdg-open}.
+Two more macOS-only helpers: \texttt{pbcopy} (copy standard input to the clipboard) and
+\texttt{pbpaste} (print the clipboard), covered with pipes in Chapter~\ref{ch:pipes}.
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[\texttt{cd: no such file or directory}.] The path is wrong relative to where you are.
+    \emph{Fix:} run \texttt{pwd} and \texttt{ls}; use \key{Tab} completion; use an absolute path.
+  \item[Spaces in names.] \texttt{cd My Folder} tries to enter \texttt{My} and reports too many arguments.
+    \emph{Fix:} \texttt{cd "My Folder"} or \lstinline|cd My\ Folder|.
+  \item[Reversing \texttt{ln -s} arguments.] \texttt{ln -s link target} creates a link with the wrong name pointing nowhere.
+    \emph{Fix:} remember ``target first''. Remove the bad link with \texttt{rm link} (this removes the link, not the target).
+  \item[Forgetting \texttt{-R} for directories.] \texttt{cp: dir is a directory (not copied)}.
+    \emph{Fix:} \texttt{cp -R}.
+  \item[Unexpected nesting with \texttt{cp -R}.] Running \texttt{cp -R src dest} twice gives \texttt{dest/src} the second
+    time, because \texttt{dest} now exists. \emph{Fix:} decide whether you want the folder or its contents and use the trailing slash rule.
+  \item[Overwriting with \texttt{cp}/\texttt{mv}.] \emph{Fix:} use \texttt{-i} or \texttt{-n}; keep backups; use Git for code.
+  \item[Glob surprises.] \texttt{rm *} does not delete hidden files, while \texttt{rm .*} could match \texttt{..} in some shells.
+    zsh errors on patterns with no match. \emph{Fix:} preview with \texttt{echo}; delete hidden files by name.
+  \item[Case confusion.] Code that opens \texttt{Data.csv} works on your Mac even if the file is \texttt{data.csv}, then fails on Linux.
+    \emph{Fix:} match case exactly.
+  \item[A file named like an option.] \texttt{rm -file.txt} is parsed as options.
+    \emph{Fix:} \texttt{rm -- -file.txt} or \texttt{rm ./-file.txt}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 2 exercises]
+Each exercise works inside its own sub-folder of \texttt{\textasciitilde/terminal-practice/ch02-ex}.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex
+$ cd ~/terminal-practice/ch02-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c2e1}{Find your way around}
+Set up:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex
+$ mkdir -p e1/alpha/beta/gamma e1/delta
+\end{lstlisting}
+Starting in \texttt{\textasciitilde/terminal-practice/ch02-ex}: (a) move into \texttt{gamma} with one command;
+(b) from \texttt{gamma}, move to \texttt{delta} with one command using a \emph{relative} path;
+(c) return to \texttt{gamma} without typing its path; (d) go home with the shortest possible command;
+(e) print the absolute path of \texttt{beta} without changing directory.
+\end{exercise}
+
+\begin{exercise}{Easy}{c2e2}{Build a project skeleton}
+In \texttt{\textasciitilde/terminal-practice/ch02-ex/e2}, create the following structure with \emph{two}
+commands (one \texttt{mkdir}, one \texttt{touch}), using brace expansion:
+\begin{lstlisting}
+webshop/
+|-- README.md
+|-- src/    app.js  cart.js
+|-- tests/  app.test.js
+`-- docs/
+\end{lstlisting}
+Then verify it with \texttt{ls -R webshop}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c2e3}{Listing like a pro}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e3 && cd ~/terminal-practice/ch02-ex/e3
+$ echo "short" > small.txt
+$ head -c 5000 /dev/zero > medium.bin
+$ head -c 50000 /dev/zero > large.bin
+$ touch .hidden-config
+$ touch -t 202601011200 old.txt
+\end{lstlisting}
+(\texttt{head -c N /dev/zero} produces N zero bytes, an easy way to make files of a known size.)
+Write \texttt{ls} commands that: (a) show all files including hidden ones, but not \texttt{.} and \texttt{..};
+(b) list by size, largest first, with readable sizes; (c) list by modification time, oldest first;
+(d) show only the line for \texttt{old.txt} in long format.
+\end{exercise}
+
+\begin{exercise}{Medium}{c2e4}{Copy, rename and the trailing slash}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e4/source/sub
+$ cd ~/terminal-practice/ch02-ex/e4
+$ echo one > source/a.txt
+$ echo two > source/sub/b.txt
+$ mkdir copy1 copy2
+\end{lstlisting}
+(a) Copy \texttt{source} so that you get \texttt{copy1/source/a.txt}. (b) Copy so that you get
+\texttt{copy2/a.txt} (contents only). (c) Rename \texttt{copy2/a.txt} to \texttt{copy2/alpha.txt}
+safely, refusing to overwrite. (d) Predict, then check, what \texttt{cp -R source copy3} produces when
+\texttt{copy3} does not exist, and what happens if you run the same command a second time.
+\end{exercise}
+
+\begin{exercise}{Medium}{c2e5}{Glob practice}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e5 && cd ~/terminal-practice/ch02-ex/e5
+$ touch report-2025.pdf report-2026.pdf report-2026-draft.pdf
+$ touch img001.png img002.png img010.png IMG003.PNG notes.md Notes-old.md
+\end{lstlisting}
+Using \texttt{echo} with a glob (so nothing is changed), print: (a) all PDF files;
+(b) only the 2026 reports; (c) \texttt{img001.png} and \texttt{img002.png} but not \texttt{img010.png};
+(d) every PNG regardless of the case of the name or the extension;
+(e) every file whose name does \emph{not} start with a lowercase letter.
+\end{exercise}
+
+\begin{exercise}{Medium}{c2e6}{Symbolic links}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e6/configs ~/terminal-practice/ch02-ex/e6/app
+$ cd ~/terminal-practice/ch02-ex/e6
+$ echo "port=8080" > configs/dev.conf
+$ echo "port=80" > configs/prod.conf
+\end{lstlisting}
+(a) Create \texttt{app/current.conf} as a symbolic link to \texttt{configs/dev.conf} using a
+\emph{relative} target, so that the whole \texttt{e6} folder could be moved without breaking it.
+(b) Show the link with \texttt{ls -l} and print its content with \texttt{cat}.
+(c) Switch the link to \texttt{prod.conf} with one command. (d) Explain what \texttt{rm app/current.conf} deletes.
+\end{exercise}
+
+\begin{exercise}{Hard}{c2e7}{Disk usage investigation}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e7 && cd ~/terminal-practice/ch02-ex/e7
+$ mkdir -p photos videos docs cache/tmp
+$ head -c 200000 /dev/zero > photos/p1.jpg
+$ head -c 300000 /dev/zero > photos/p2.jpg
+$ head -c 2000000 /dev/zero > videos/clip.mov
+$ head -c 1000 /dev/zero > docs/cv.txt
+$ head -c 900000 /dev/zero > cache/tmp/blob.bin
+\end{lstlisting}
+(a) Show the total size of \texttt{e7} in human-readable form. (b) Show the size of each top-level
+directory, sorted from largest to smallest. (c) Print the exact size \emph{in bytes} of \texttt{videos/clip.mov}
+using a macOS command, and give the GNU/Linux equivalent. (d) Explain why \texttt{du} reports more than
+1000 bytes for \texttt{docs}.
+\end{exercise}
+
+\begin{exercise}{Hard}{c2e8}{Real-world scenario: tidy a messy Downloads folder}
+Your Downloads folder is chaos. Practise on a \emph{fake} copy first. Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e8/Downloads
+$ cd ~/terminal-practice/ch02-ex/e8/Downloads
+$ touch invoice-jan.pdf invoice-feb.pdf lecture1.pdf
+$ touch holiday.jpg screenshot1.png "Screen Shot 2026-12-01.png"
+$ touch setup.dmg node-installer.pkg
+$ touch data.csv grades.xlsx song.mp3 archive.zip
+\end{lstlisting}
+Organise the files into sub-folders \texttt{Documents} (pdf, csv, xlsx), \texttt{Images} (jpg, png),
+\texttt{Installers} (dmg, pkg) and \texttt{Other} (everything left). Requirements: create all four folders
+in one command; never overwrite anything (use the no-clobber option); preview each move with \texttt{echo} first;
+handle the file name with spaces correctly; finish by showing the result with \texttt{ls -R}.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Navigation and Files}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.36\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command} & \textbf{What it does}\\
+\cheatgroup{Where am I, where can I go}
+pwd \textrm{/} pwd -P & Current directory / with symlinks resolved\\
+cd dir \textrm{/} cd .. \textrm{/} cd & Enter dir / go up / go home\\
+cd - & Back to the previous directory\\
+pushd dir \textrm{/} popd \textrm{/} dirs -v & Directory stack\\
+\cheatgroup{Listing}
+ls -lA & Long list, hidden files, no . and ..\\
+ls -lhS \textrm{/} ls -lt \textrm{/} ls -ltr & By size / newest first / oldest first\\
+ls -ld dir & The directory itself, not its contents\\
+ls -F \textrm{/} ls -G & Type markers / colour (BSD)\\
+ls -R & Recursive listing\\
+\cheatgroup{Create}
+mkdir -p a/b/c & Make nested directories\\
+mkdir -p p/\{src,docs\} & Brace expansion: several at once\\
+touch f & Create empty file / update timestamp\\
+touch -t 202601011200 f & Set a specific timestamp\\
+\cheatgroup{Copy, move, delete}
+cp -i src dst & Copy, ask before overwriting\\
+cp -R dir dst \textrm{/} cp -R dir/ dst & Copy folder into dst / copy its contents (BSD)\\
+mv -n old new & Move or rename, never overwrite\\
+rm -i file & Delete with confirmation (permanent!)\\
+rm -rI dir & Delete a tree, ask once (permanent!)\\
+rmdir dir & Remove an empty directory\\
+\cheatgroup{Globs and expansion}
+* \textrm{/} ? \textrm{/} [a-z] \textrm{/} [!0-9] & Any chars / one char / set / not in set\\
+**/*.py & Any depth (zsh)\\
+f\{1..3\}.txt & f1.txt f2.txt f3.txt\\
+echo rm *.log & Preview a glob before acting\\
+\cheatgroup{Links and inspection}
+ln -s target link & Symbolic link (target first)\\
+ln -sfh new link & Repoint an existing link (BSD)\\
+file f & Detect file type from content\\
+stat -x f \textrm{/} stat -f \%z f & Details / size in bytes (macOS)\\
+du -sh dir \textrm{/} du -h -d 1 & Size of dir / per subfolder\\
+df -h & Free disk space\\
+\cheatgroup{macOS helpers}
+open . \textrm{/} open -R f & Finder here / reveal file\\
+open -a "App" f & Open with a given application\\
+\bottomrule
+\end{tabularx}
+\end{cheatsheet}

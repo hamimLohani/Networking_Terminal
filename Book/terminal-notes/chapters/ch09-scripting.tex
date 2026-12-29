@@ -1,0 +1,514 @@
+%% ============================================================
+%% Chapter 9: Shell scripting with Bash, error handling & debugging
+%% ============================================================
+\chapter{Shell Scripting with Bash}
+\label{ch:scripting}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item explain why interactive macOS users use \textbf{zsh} while writing portable automation scripts in \textbf{Bash}, and navigate macOS's built-in Bash 3.2 versus Homebrew Bash 5;
+  \item structure scripts with \texttt{\#!/usr/bin/env bash}, strict mode (\texttt{set -euo pipefail}), \texttt{readonly} constants and \texttt{local} function variables;
+  \item handle arguments (\texttt{"\$@"}), safe defaults (\texttt{\$\{1:-...\}}), \cmd{getopts} flags, \texttt{[[ ... ]]} conditionals and \texttt{case} dispatch;
+  \item iterate over files and text lines safely without breaking on spaces, empty globs or backslashes;
+  \item guarantee temporary file cleanup on crash or \key{Ctrl}+\key{C} using \cmd{mktemp} and \cmd{trap};
+  \item debug scripts systematically with \texttt{bash -n}, \texttt{bash -x} (\texttt{PS4}) and \cmd{shellcheck}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Why script in Bash when your Mac uses zsh?}
+
+A great habit of experienced macOS engineers is: \textbf{use zsh interactively, write scripts in Bash} (or Python once logic grows past ~150 lines or needs complex JSON/data structures). Why?
+Because your team's Linux production servers, Docker containers and CI/CD runners (GitHub Actions, GitLab CI) almost always have \texttt{bash} installed and frequently do \emph{not} have \texttt{zsh}.
+
+\begin{macbox}[macOS ships Bash 3.2 from 2007!]
+When Bash 4.0 switched its license to GPLv3, Apple stopped updating \texttt{/bin/bash}, freezing it at \textbf{Bash 3.2.57}.
+\begin{itemize}
+  \item \textbf{What works everywhere (including stock macOS Bash 3.2 \emph{and} Linux Bash 5):} \texttt{set -euo pipefail},
+        \texttt{[[ ... ]]}, \texttt{(( ... ))}, indexed arrays \texttt{arr=("a" "b")}, \texttt{local}, \texttt{readonly}, \texttt{trap},
+        \texttt{getopts}, and parameter expansions like \texttt{\$\{var:-default\}}. Every script in this chapter works on stock macOS Bash 3.2!
+  \item \textbf{What fails on stock macOS \texttt{/bin/bash} 3.2 (requires Bash 4+):} associative arrays (\texttt{declare -A}),
+        \texttt{mapfile}/\texttt{readarray}, case modifiers (\texttt{\$\{var,,\}}), \texttt{|\&} and \texttt{\&>>}. Installing \texttt{brew install bash}
+        (Chapter~\ref{ch:productivity}) puts Bash 5 in \texttt{/opt/homebrew/bin/bash}, which \texttt{\#!/usr/bin/env bash} finds automatically.
+\end{itemize}
+\end{macbox}
+
+\subsection*{The golden difference from interactive zsh: quote every variable!}
+
+Remember from Chapter~\ref{ch:pipes}: interactive zsh does \emph{not} split unquoted \texttt{\$file} on spaces, whereas \textbf{Bash always splits unquoted variables on spaces/tabs/newlines and expands globs}.
+In Bash, \texttt{cp \$file backup/} breaks the instant \texttt{file="My Report.pdf"}. Make \textbf{double-quoting every expansion} (\texttt{"\$file"}, \texttt{"\$@"}, \texttt{"\$(cmd)"}) muscle memory.
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 9]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09/logs
+$ cd ~/terminal-practice/ch09
+$ printf '2026-12-28 INFO boot ok\n2026-12-28 ERROR disk 92%%\n' > logs/app-1.log
+$ printf '2026-12-29 INFO health ok\n' > "logs/app 2.log"
+\end{lstlisting}
+Notice \texttt{"logs/app 2.log"} deliberately contains a space so our scripts prove they handle spaces safely.
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Script anatomy, strict mode and variables}
+
+\subsection{Shebang and strict mode (\texttt{set -euo pipefail})}
+
+Start every Bash script with a \textbf{shebang} on line 1 (\texttt{\#!/usr/bin/env bash}, which locates the first \texttt{bash} on \texttt{PATH})
+followed immediately by Bash's ``unofficial strict mode'':
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+#!/usr/bin/env bash
+set -euo pipefail
+\end{lstlisting}
+
+\cmdpart{What each strict-mode flag prevents}
+\begin{optiontable}
+set -e & (\texttt{errexit}) Exit immediately if a command fails (non-zero status), instead of stumbling blindly onward.\\
+set -u & (\texttt{nounset}) Treat reading an unset/misspelled variable (like \texttt{\$BUILD\_DRI}) as a fatal error instead of silently expanding to \texttt{""}!\\
+set -o pipefail & Make a pipeline fail if \emph{any} command in it fails, not just the final command.\\
+\end{optiontable}
+
+\subsection{Arguments and safe parameter expansion}
+
+\cmdpart{Key special variables and expansions}
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Expression} & \textbf{Meaning}\\
+\midrule
+\texttt{\$0} / \texttt{\$1}, \texttt{\$2} & Script path / first argument, second argument\\
+\texttt{\$\#} & Number of arguments passed\\
+\texttt{"\$@"} & All arguments as \textbf{separate preserved strings} (always quote it!)\\
+\texttt{\$\{var:-default\}} & Value of \texttt{var}, or \texttt{default} if \texttt{var} is unset or empty\\
+\texttt{\$\{var:?error msg\}} & Value of \texttt{var}, or print \texttt{error msg} to \texttt{stderr} and abort if unset/empty\\
+\texttt{\$\{path\#\#*/\}} / \texttt{\$\{path\%/*\}} & Basename (strip up to last \texttt{/}) / directory part (strip from last \texttt{/})\\
+\texttt{\$\{file\%.*\}} & Strip the final file extension (\texttt{report.tar.gz} $\rightarrow$ \texttt{report.tar})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09/args-demo.sh
+set -euo pipefail
+
+readonly SCRIPT_NAME="${0##*/}"
+target="${1:?usage: $SCRIPT_NAME TARGET [LABEL]}"
+label="${2:-unlabelled}"
+
+echo "Script: $SCRIPT_NAME ($# args)"
+echo "Target: [$target] | Label: [$label]"
+\end{lstlisting}
+
+\begin{lstlisting}[style=numbered]
+$ chmod u+x args-demo.sh
+$ ./args-demo.sh
+./args-demo.sh: line 6: 1: usage: args-demo.sh TARGET [LABEL]
+$ echo $?
+1
+$ ./args-demo.sh "logs/app 2.log"
+Script: args-demo.sh (1 args)
+Target: [logs/app 2.log] | Label: [unlabelled]
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 5] \texttt{readonly} creates a constant that cannot be overwritten later; \texttt{\$\{0\#\#*/\}} extracts \texttt{args-demo.sh} without spawning an external \texttt{basename} process.
+  \item[Script 6--7] Under \texttt{set -u}, accessing bare \texttt{\$1} when no argument was passed would print \texttt{\$1: unbound variable}. Using \texttt{\$\{1:?...\}} prints a clean usage message and exits \texttt{1} (session lines 2--5); \texttt{\$\{2:-unlabelled\}} safely supplies a default when \texttt{\$2} is omitted (session lines 6--8).
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Conditionals: \texttt{if}, \texttt{[[ ... ]]} and \texttt{case}}
+
+In Bash scripts, prefer \texttt{[[ ... ]]} over single brackets \texttt{[ ... ]}: \texttt{[[ ... ]]} is Bash syntax (not an external command),
+supports \texttt{\&\&}, \texttt{||}, glob matching and regex matching (\texttt{=\textasciitilde}), and never crashes on empty strings.
+\textbf{Leave spaces inside the brackets:} \texttt{[[ "\$a" == "\$b" ]]}.
+
+\cmdpart{Essential \texttt{[[ ... ]]} tests}
+\begin{optiontable}
+-f P / -d P / -e P & \texttt{P} is a regular file / is a directory / exists.\\
+-r P / -w P / -x P & \texttt{P} is readable / writable / executable.\\
+-s P & \texttt{P} exists and has size greater than zero bytes.\\
+-z "\$s" / -n "\$s" & String \texttt{\$s} is empty (length zero) / non-empty.\\
+"\$a" == "\$b" / != & String equality / inequality (right side is a glob pattern if unquoted!).\\
+"\$a" =\textasciitilde\ \textasciicircum{}[0-9]+\$ & String matches an extended regular expression (do \emph{not} quote the regex on the right!).\\
+(( n > 5 )) & Arithmetic comparison (\texttt{== != < <= > >=}); cleaner than \texttt{-eq}, \texttt{-gt}.\\
+\end{optiontable}
+
+\cmdpart{Worked example: \texttt{if} and \texttt{case}}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09/check-file.sh
+set -euo pipefail
+
+path="${1:?usage: check-file.sh PATH}"
+
+if [[ ! -e "$path" ]]; then
+    echo "Missing: $path" >&2
+    exit 1
+elif [[ -d "$path" ]]; then
+    echo "$path is a directory"
+else
+    case "$path" in
+        *.log) echo "$path is a log file ($(wc -l < "$path" | tr -d ' ') lines)" ;;
+        *.sh)  echo "$path is a shell script" ;;
+        *)     echo "$path has another extension" ;;
+    esac
+fi
+\end{lstlisting}
+
+\begin{lstlisting}[style=numbered]
+$ chmod u+x check-file.sh
+$ ./check-file.sh "logs/app 2.log"
+logs/app 2.log is a log file (1 lines)
+$ ./check-file.sh logs
+logs is a directory
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 7--9] \texttt{!} negates the test. Diagnostic messages always go to \texttt{stderr} (\texttt{>\&2}) followed by a non-zero \texttt{exit 1}.
+  \item[Script 13--17] \texttt{case} matches \texttt{"\$path"} against glob patterns (\texttt{*.log}, \texttt{*.sh}, fallback \texttt{*}), ending each branch with \texttt{;;} and closing with \texttt{esac} (\texttt{case} spelled backwards). Notice \texttt{tr -d ' '} trimming BSD \texttt{wc}'s leading spaces!
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Loops, arrays and reading lines safely}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+shopt -s nullglob
+for file in logs/*.log; do
+    ...
+done
+
+while IFS= read -r line; do
+    ...
+done < input.txt
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09/scan-logs.sh
+set -euo pipefail
+shopt -s nullglob
+
+files=(logs/*.log)
+if (( ${#files[@]} == 0 )); then
+    echo "No log files found."
+    exit 0
+fi
+
+total_errors=0
+for f in "${files[@]}"; do
+    file_errors=0
+    while IFS= read -r line; do
+        if [[ "$line" == *"ERROR"* ]]; then
+            (( file_errors += 1 ))
+        fi
+    done < "$f"
+    printf '%-20s %d error(s)\n' "$f" "$file_errors"
+    (( total_errors += file_errors ))
+done
+echo "Total errors: $total_errors"
+\end{lstlisting}
+
+\begin{lstlisting}[style=numbered]
+$ chmod u+x scan-logs.sh
+$ ./scan-logs.sh
+logs/app 2.log       0 error(s)
+logs/app-1.log       1 error(s)
+Total errors: 1
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 4] \textbf{Crucial Bash setting:} in Bash, if \texttt{logs/*.log} matches nothing, it stays the literal string \texttt{"logs/*.log"}!
+        \texttt{shopt -s nullglob} makes an unmatched glob expand to zero items instead.
+  \item[Script 6--10] Captures all matching paths into an indexed array \texttt{files} (preserving spaces in \texttt{"logs/app 2.log"}!), checks the array length \texttt{\$\{\#files[@]\}}, and iterates over \texttt{"\$\{files[@]\}"}.
+  \item[Script 15--19] The canonical way to read a file line by line in Bash: \texttt{IFS=} preserves leading/trailing spaces, \texttt{-r} stops \texttt{read} from mangling backslashes, and redirecting \texttt{< "\$f"} at \texttt{done} runs the loop in the \emph{current} shell (whereas \texttt{cat "\$f" | while read ...} runs the loop in a subshell, losing \texttt{file\_errors}!).
+  \item[Script 17] Notice \texttt{(( file\_errors += 1 ))} instead of \texttt{(( file\_errors++ ))}: under \texttt{set -e}, post-increment \texttt{(( 0++ ))} evaluates to \texttt{0} (falsy in arithmetic, exit status \texttt{1}!) and aborts the script! Pre-increment \texttt{(( ++file\_errors ))} or \texttt{(( file\_errors += 1 ))} evaluates to \texttt{1} and is completely safe under \texttt{set -e}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Functions, \texttt{getopts}, \texttt{trap} cleanup and debugging}
+
+Real CLI tools accept flags (\texttt{-h}, \texttt{-n} dry-run, \texttt{-o} output), write clean temporary files with \texttt{mktemp}, and clean up
+automatically via \texttt{trap} even when interrupted or failing mid-way.
+
+\begin{warningbox}[Warning: guard \texttt{rm -rf} inside \texttt{trap} cleanup functions]
+A cleanup trap often deletes a temporary directory created with \texttt{mktemp -d}. Initialize \texttt{tmpdir=""} at the top of the script
+and always guard the removal with \texttt{[[ -n "\$\{tmpdir:-\}" \&\& -d "\$tmpdir" ]] \&\& rm -rf -- "\$tmpdir"} so an early error before \texttt{mktemp}
+can \emph{never} pass an empty path to \texttt{rm -rf}.
+\end{warningbox}
+
+\cmdpart{Complete worked script: \texttt{archive-logs.sh} (with \texttt{getopts}, \texttt{mktemp} and \texttt{trap})}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+# Save as ~/terminal-practice/ch09/archive-logs.sh
+set -euo pipefail
+
+readonly PROG="${0##*/}"
+tmpdir=""
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+cleanup() {
+    if [[ -n "${tmpdir:-}" && -d "$tmpdir" ]]; then
+        rm -rf -- "$tmpdir"
+    fi
+}
+trap cleanup EXIT
+
+usage() {
+    cat <<EOF
+Usage: $PROG [-h] [-n] -o ARCHIVE.tar.gz LOG_DIR
+  -n   Dry run (show files that would be archived)
+  -o   Output .tar.gz path (required)
+  -h   Show this help
+EOF
+}
+
+dry_run=0
+out_archive=""
+while getopts ":hno:" opt; do
+    case "$opt" in
+        h) usage; exit 0 ;;
+        n) dry_run=1 ;;
+        o) out_archive="$OPTARG" ;;
+        :) die "Option -$OPTARG requires an argument" ;;
+        \?) die "Unknown option: -$OPTARG (try -h)" ;;
+    esac
+done
+shift $(( OPTIND - 1 ))
+
+[[ -n "$out_archive" ]] || die "Missing -o ARCHIVE.tar.gz (try -h)"
+[[ $# -eq 1 ]] || die "Expected exactly one LOG_DIR argument"
+src_dir="$1"
+[[ -d "$src_dir" ]] || die "Not a directory: $src_dir"
+
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/archive-logs.XXXXXX")"
+find "$src_dir" -type f -name '*.log' > "$tmpdir/manifest.txt"
+count="$(wc -l < "$tmpdir/manifest.txt" | tr -d ' ')"
+(( count > 0 )) || die "No .log files found in $src_dir"
+
+if (( dry_run == 1 )); then
+    log "DRY RUN: would archive $count file(s) into $out_archive:"
+    cat "$tmpdir/manifest.txt"
+    exit 0
+fi
+
+tar -czf "$out_archive" -T "$tmpdir/manifest.txt"
+log "Archived $count file(s) -> $out_archive"
+\end{lstlisting}
+
+\begin{lstlisting}[style=numbered]
+$ bash -n archive-logs.sh && chmod u+x archive-logs.sh
+$ ./archive-logs.sh -n -o logs-backup.tar.gz logs
+[19:35:01] DRY RUN: would archive 2 file(s) into logs-backup.tar.gz:
+logs/app 2.log
+logs/app-1.log
+$ ./archive-logs.sh -o logs-backup.tar.gz logs
+[19:35:04] Archived 2 file(s) -> logs-backup.tar.gz
+$ tar -tzf logs-backup.tar.gz
+logs/app 2.log
+logs/app-1.log
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 8--9] \texttt{log} timestamps diagnostic lines to \texttt{stderr} (\texttt{>\&2}) so \texttt{stdout} stays clean for data; \texttt{die} logs and exits \texttt{1}.
+  \item[Script 11--16] \texttt{trap cleanup EXIT} registers \texttt{cleanup} to run \textbf{no matter how the script ends}: normal \texttt{exit 0}, an error under \texttt{set -e}, \texttt{die}, or \key{Ctrl}+\key{C}!
+  \item[Script 29--38] \texttt{getopts ":hno:" opt} parses POSIX short flags: the leading \texttt{:} puts \texttt{getopts} in silent error-reporting mode; the trailing \texttt{:} after \texttt{o} means \texttt{-o} takes a value (stored in \texttt{\$OPTARG}). Afterwards, \texttt{shift \$(( OPTIND - 1 ))} removes all parsed flags so \texttt{\$1} becomes \texttt{LOG\_DIR}!
+  \item[Script 45] Portable \texttt{mktemp -d "\$\{TMPDIR:-/tmp\}/archive-logs.XXXXXX"} creates a private \texttt{700} temporary folder on both macOS and Linux.
+  \item[Session 1] \textbf{\texttt{bash -n archive-logs.sh}} parses the entire script for syntax errors (unclosed quotes, missing \texttt{fi} or \texttt{done}) \emph{without running a single command}!
+  \item[Session 2--10] Verifies dry-run mode first, creates the compressed tarball, and lists its contents with \texttt{tar -tzf} (even \texttt{logs/app 2.log} with its space is preserved). Meanwhile \texttt{\$tmpdir} has already been cleaned up by \texttt{trap}!
+\end{itemize}
+
+\subsection{Debugging tools: \texttt{bash -n}, \texttt{bash -x} and \texttt{PS4}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+bash -n script.sh                                         # syntax check only (no execution)
+PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh      # trace every expanded line with line numbers
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x ./check-file.sh logs
++ ./check-file.sh:3: set -euo pipefail
++ ./check-file.sh:5: path=logs
++ ./check-file.sh:7: [[ ! -e logs ]]
++ ./check-file.sh:10: [[ -d logs ]]
++ ./check-file.sh:11: echo 'logs is a directory'
+logs is a directory
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--7] \texttt{-x} (\texttt{xtrace}) prints every command \emph{after} variables and globs expand, prefixed by \texttt{PS4} showing exact file and line numbers. Inside a long script, wrap just the suspect section with \texttt{set -x} and \texttt{set +x}. In Chapter~\ref{ch:productivity} we also add \texttt{shellcheck}, a linter that catches subtle Bash bugs before you even run the script.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Missing spaces around \texttt{[[} or \texttt{==}.] \texttt{[[ "\$a"=="\$b" ]]} tests whether one non-empty string \texttt{"\$a==\$b"} is non-empty --- so it is \emph{always true}!
+    \emph{Fix:} put spaces around brackets and operators: \texttt{[[ "\$a" == "\$b" ]]}.
+  \item[Expecting \texttt{set -e} to trigger everywhere.] Under POSIX rules, \texttt{set -e} is intentionally \emph{disabled} inside the condition of an \texttt{if}, \texttt{while}, or on the left side of \texttt{\&\&} or \texttt{||} (even inside a function called from \texttt{if my\_func; then}!).
+    \emph{Fix:} check critical commands explicitly with \texttt{cmd || die "cmd failed"}.
+  \item[\texttt{(( count++ ))} aborting under \texttt{set -e} when \texttt{count} is \texttt{0}.] Post-increment returns the old value (\texttt{0}), which \texttt{(( ... ))} treats as exit status \texttt{1}.
+    \emph{Fix:} write \texttt{(( count += 1 ))} or \texttt{(( ++count ))}.
+  \item[\texttt{env: bash\textbackslash r: No such file or directory}.] The script was saved with Windows \texttt{CRLF} line endings.
+    \emph{Fix:} \texttt{tr -d '\textbackslash r' < bad.sh > fixed.sh \&\& mv fixed.sh bad.sh}.
+  \item[Using Bash 4+ \texttt{declare -A} on a stock Mac.] Fails on \texttt{/bin/bash} 3.2.
+    \emph{Fix:} stick to Bash 3.2-compatible features (or Python 3) for cross-machine scripts, or check \texttt{(( BASH\_VERSINFO[0] >= 4 ))}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 9 exercises]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex
+$ cd ~/terminal-practice/ch09-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c9e1}{Safe greeter with defaults and validation}
+Inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e1} (\texttt{mkdir -p e1 \&\& cd e1}), write an executable Bash script \texttt{greet.sh} with strict mode that:
+(a) requires a name as \texttt{\$1} (exiting with a usage message to \texttt{stderr} if missing) and accepts an optional repeat count as \texttt{\$2} defaulting to \texttt{1};
+(b) validates with a regex test \texttt{[[ "\$count" =\textasciitilde\ \textasciicircum{}[1-9][0-9]*\$ ]]} that the count is a positive integer (exiting \texttt{2} with an error to \texttt{stderr} if someone passes \texttt{0} or \texttt{abc});
+(c) prints \texttt{Hello, <name>!} that many times. Syntax-check with \texttt{bash -n} and test valid and invalid inputs.
+\end{exercise}
+
+\begin{exercise}{Easy}{c9e2}{Space-safe bulk file renamer}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex/e2 && cd ~/terminal-practice/ch09-ex/e2
+$ touch "draft notes.txt" "final report.txt" "keep.md"
+\end{lstlisting}
+Write a Bash script \texttt{slugify-txt.sh} (using \texttt{shopt -s nullglob} and strict mode) that renames every \texttt{*.txt} file in a directory passed as \texttt{\$1} (defaulting to \texttt{.}) by replacing spaces in its base name with hyphens (e.g. \texttt{draft notes.txt} $\rightarrow$ \texttt{draft-notes.txt}), refusing to overwrite if the target name already exists (\texttt{[[ -e "\$dst" ]]}). Test it on \texttt{e2} and also on a folder with \emph{zero} \texttt{.txt} files to confirm \texttt{nullglob} prevents errors!
+\end{exercise}
+
+\begin{exercise}{Easy}{c9e3}{Spot and fix four Bash bugs}
+Set up a buggy script inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e3}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex/e3 && cd ~/terminal-practice/ch09-ex/e3
+$ printf 'ok\nfail\nfail\n' > "run results.txt"
+$ cat > buggy.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+file=$1
+if [[ "$file"=="none" ]]; then
+    exit 0
+fi
+fails=0
+cat $file | while read line; do
+    if [[ "$line" == "fail" ]]; then
+        (( fails++ ))
+    fi
+done
+echo "Failures: $fails"
+EOF
+\end{lstlisting}
+Use \texttt{PS4='+ \$\{LINENO\}: ' bash -x buggy.sh "run results.txt"} to identify all \textbf{four} bugs in \texttt{buggy.sh} (the condition on line 4, unquoted \texttt{\$file}, the subshell pipeline losing \texttt{fails}, and \texttt{(( fails++ ))} under \texttt{set -e}), then write a corrected \texttt{fixed.sh} that prints \texttt{Failures: 2}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c9e4}{Configuration validator with line numbers}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex/e4 && cd ~/terminal-practice/ch09-ex/e4
+$ cat > good.env <<'EOF'
+# App config
+PORT=8080
+HOST=127.0.0.1
+EOF
+$ cat > bad.env <<'EOF'
+PORT=8080
+INVALID LINE WITHOUT EQUALS
+=missing_key
+EOF
+\end{lstlisting}
+Write \texttt{validate-env.sh} that reads an \texttt{.env} file line by line (\texttt{IFS= read -r}), skips blank lines and \texttt{\#} comments, and verifies every remaining line matches \texttt{\textasciicircum{}[A-Z\_][A-Z0-9\_]*=.*\$}. Report every invalid line with its file name and line number to \texttt{stderr}, exiting \texttt{0} if all lines are valid or \texttt{1} if any invalid lines were found.
+\end{exercise}
+
+\begin{exercise}{Medium}{c9e5}{Command-line flags with getopts}
+Inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e5} (\texttt{mkdir -p e5 \&\& cd e5}), write \texttt{summarize-csv.sh} using \texttt{getopts} supporting:
+\texttt{-c COL} (1-based numeric column to sum, default \texttt{2}), \texttt{-d DELIM} (single-character delimiter, default \texttt{,}), \texttt{-H} (input has a header line to skip), and \texttt{-h} (help). Validate arguments and compute the count, sum and average of column \texttt{COL} across the input file passed after flags. Test on a sample CSV with and without \texttt{-H}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c9e6}{Crash-proof temp workspace and atomic output}
+Inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e6} (\texttt{mkdir -p e6 \&\& cd e6}), write \texttt{safe-transform.sh INPUT OUTPUT} that:
+(a) creates a temporary directory via \texttt{mktemp -d} registered with \texttt{trap cleanup EXIT};
+(b) converts \texttt{INPUT} to sorted, deduplicated uppercase lines inside \texttt{\$tmpdir/out.tmp}, refusing to overwrite \texttt{OUTPUT} until transformation succeeds, and then atomically moves \texttt{\$tmpdir/out.tmp} to \texttt{OUTPUT};
+(c) test simulating a failure mid-script (e.g. when \texttt{INPUT} contains the poison line \texttt{ABORT}, call \texttt{die}) and verify that any pre-existing \texttt{OUTPUT} file is completely unharmed and \texttt{\$tmpdir} was deleted!
+\end{exercise}
+
+\begin{exercise}{Hard}{c9e7}{Bash 3.2 portability check on macOS}
+Inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e7} (\texttt{mkdir -p e7 \&\& cd e7}):
+(a) check what \texttt{/bin/bash --version} prints on your Mac versus \texttt{bash --version};
+(b) a Linux teammate sends a script using \texttt{declare -A counts} (Bash 4+ associative array) to count log severities (\texttt{INFO}, \texttt{WARN}, \texttt{ERROR}) across files. Show what happens when it runs under \texttt{/bin/bash} on macOS, then rewrite the script so it runs cleanly on \textbf{both} macOS's \texttt{/bin/bash} 3.2 and Linux Bash 5 (for example, delegating the frequency count cleanly to \texttt{awk} inside your Bash wrapper!).
+\end{exercise}
+
+\begin{exercise}{Hard}{c9e8}{Real-world scenario: release bundler \& SHA-256 verifier CLI}
+Build a reusable release script \texttt{release-bundle.sh} inside \texttt{\textasciitilde/terminal-practice/ch09-ex/e8}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch09-ex/e8/myservice/{bin,config,tmp}
+$ cd ~/terminal-practice/ch09-ex/e8
+$ printf '#!/bin/sh\necho "service v1.2.0"\n' > myservice/bin/server
+$ chmod u+x myservice/bin/server
+$ echo 'port=9000' > myservice/config/default.conf
+$ echo 'scratch' > myservice/tmp/junk.tmp
+\end{lstlisting}
+Your script must support two subcommands:
+\begin{itemize}
+  \item \texttt{./release-bundle.sh pack [-n] -v VERSION SRC\_DIR OUT\_DIR}: validates \texttt{VERSION} matches \texttt{X.Y.Z} (\texttt{\textasciicircum{}[0-9]+\textbackslash.[0-9]+\textbackslash.[0-9]+\$}), stages \texttt{SRC\_DIR} into a \texttt{mktemp -d} workspace (cleaned by \texttt{trap}) excluding \texttt{tmp/} and \texttt{*.tmp}, writes a \texttt{BUILD\_INFO} file inside with version and UTC timestamp, creates \texttt{OUT\_DIR/<name>-<version>.tar.gz}, and generates a companion \texttt{.sha256} checksum file using \texttt{shasum -a 256} (note: \texttt{shasum -a 256} works on both macOS and Linux, whereas \texttt{sha256sum} was historically missing on older macOS!). With \texttt{-n}, perform a dry run printing what would be packed without writing to \texttt{OUT\_DIR}.
+  \item \texttt{./release-bundle.sh verify ARCHIVE.tar.gz}: checks that \texttt{ARCHIVE.tar.gz.sha256} exists and verifies integrity via \texttt{shasum -a 256 -c}, exiting non-zero and printing a clear alert if the archive was tampered with.
+\end{itemize}
+Test \texttt{pack -n}, real \texttt{pack}, \texttt{verify} on the good archive, and \texttt{verify} after appending a byte to a copy of the archive!
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Shell Scripting with Bash}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Construct / command} & \textbf{What it does}\\
+\cheatgroup{Header and strict mode}
+\#!/usr/bin/env bash & Portable shebang (uses first \texttt{bash} on \texttt{PATH})\\
+set -euo pipefail & Exit on command error (\texttt{-e}), unset var (\texttt{-u}), or pipe stage error\\
+shopt -s nullglob & Unmatched globs expand to 0 words instead of literal \texttt{"*.log"}\\
+\cheatgroup{Arguments and safe expansions (always double-quote!)}
+"\$@" \textrm{/} \$\# \textrm{/} "\$\{0\#\#*/\}" & All args preserved separately / arg count / script basename\\
+"\$\{1:-default\}" & Use \texttt{default} when \texttt{\$1} is unset or empty\\
+"\$\{1:?usage: ...\}" & Print message to stderr and exit 1 when \texttt{\$1} is missing\\
+readonly X="val" \textrm{/} local y="\$1" & Constant variable / function-scoped variable\\
+\cheatgroup{Conditionals}
+if [[ -f "\$p" \&\& -s "\$p" ]]; then ... fi & Non-empty regular file (\texttt{-d} dir, \texttt{-e} exists, \texttt{-x} executable)\\
+{}[[ -z "\$s" ]] \textrm{/} [[ -n "\$s" ]] & String is empty / string is non-empty\\
+{}[[ "\$a" == "\$b" ]] \textrm{/} [[ "\$a" =\textasciitilde\ \textasciicircum{}[0-9]+\$ ]] & Exact string match / regex match (leave regex unquoted!)\\
+if (( count > 0 )); then ... fi & Safe integer arithmetic test (\texttt{(( count += 1 ))} increments)\\
+case "\$x" in *.py) ... ;; *) ... ;; esac & Pattern-matching branch dispatch\\
+\cheatgroup{Loops and arrays}
+arr=("a b" "c"); for x in "\$\{arr[@]\}"; do ... & Space-safe indexed array and iteration (\texttt{\$\{\#arr[@]\}} = length)\\
+while IFS= read -r line; do ... done < "\$f" & Read file line-by-line preserving spaces and backslashes\\
+\cheatgroup{Flags, cleanup traps and debugging}
+while getopts ":hno:" opt; do ... done & Parse short flags (\texttt{-o VAL} in \texttt{\$OPTARG}); follow with \texttt{shift \$((OPTIND-1))}\\
+tmpdir="\$(mktemp -d "\$\{TMPDIR:-/tmp\}/x.XXXXXX")" & Create private \texttt{700} temp folder portably (macOS \& Linux)\\
+trap cleanup EXIT & Run \texttt{cleanup} function on exit, error, or \texttt{Ctrl-C}\\
+bash -n script.sh & Check syntax without executing anything\\
+PS4='+ \$\{LINENO\}: ' bash -x script.sh & Trace every expanded command with line numbers\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} \texttt{/bin/bash} is Bash 3.2 (avoid \texttt{declare -A} unless requiring Homebrew Bash 5); use \texttt{shasum -a 256} for portable SHA-256 checksums.
+\end{cheatsheet}

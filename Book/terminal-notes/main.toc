@@ -1,0 +1,200 @@
+\contentsline {chapter}{How to Use These Notes}{vi}{chapter*.2}%
+\contentsline {chapter}{\numberline {1}Terminal and Shell Basics, Getting Help}{1}{chapter.1}%
+\contentsline {section}{\numberline {1.1}What is the terminal, and what is a shell?}{1}{section.1.1}%
+\contentsline {section}{\numberline {1.2}Reading the prompt}{2}{section.1.2}%
+\contentsline {section}{\numberline {1.3}Anatomy of a command}{2}{section.1.3}%
+\contentsline {section}{\numberline {1.4}Practice setup for this chapter}{3}{section.1.4}%
+\contentsline {section}{\numberline {1.5}Your first commands}{3}{section.1.5}%
+\contentsline {subsection}{\numberline {1.5.1}\texttt {echo} --- print text}{3}{subsection.1.5.1}%
+\contentsline {subsection}{\numberline {1.5.2}\texttt {whoami}, \texttt {hostname}, \texttt {date}, \texttt {cal} --- quick facts}{4}{subsection.1.5.2}%
+\contentsline {subsection}{\numberline {1.5.3}\texttt {sw\_vers} and \texttt {uname} --- which system am I on?}{5}{subsection.1.5.3}%
+\contentsline {subsection}{\numberline {1.5.4}\texttt {clear} and \texttt {exit}}{6}{subsection.1.5.4}%
+\contentsline {section}{\numberline {1.6}Working faster: completion, history and shortcuts}{6}{section.1.6}%
+\contentsline {subsection}{\numberline {1.6.1}Tab completion}{6}{subsection.1.6.1}%
+\contentsline {subsection}{\numberline {1.6.2}\texttt {history} --- commands you ran before}{6}{subsection.1.6.2}%
+\contentsline {subsection}{\numberline {1.6.3}Keyboard shortcuts for the command line}{7}{subsection.1.6.3}%
+\contentsline {section}{\numberline {1.7}What kind of command is this?}{7}{section.1.7}%
+\contentsline {subsection}{\numberline {1.7.1}\texttt {type}, \texttt {which} and \texttt {whence}}{8}{subsection.1.7.1}%
+\contentsline {section}{\numberline {1.8}Getting help}{9}{section.1.8}%
+\contentsline {subsection}{\numberline {1.8.1}\texttt {man} --- the manual pages}{9}{subsection.1.8.1}%
+\contentsline {subsection}{\numberline {1.8.2}\texttt {man -k} / \texttt {apropos} --- search by topic}{10}{subsection.1.8.2}%
+\contentsline {subsection}{\numberline {1.8.3}\texttt {--help} and \texttt {-h} --- quick usage summaries}{11}{subsection.1.8.3}%
+\contentsline {subsection}{\numberline {1.8.4}Help for shell builtins: \texttt {run-help} and \texttt {man zshbuiltins}}{11}{subsection.1.8.4}%
+\contentsline {subsection}{\numberline {1.8.5}A help strategy}{12}{subsection.1.8.5}%
+\contentsline {section}{\numberline {1.9}Common mistakes and how to fix them}{12}{section.1.9}%
+\contentsline {section}{\numberline {1.10}Exercises}{12}{section.1.10}%
+\contentsline {section}{\numberline {1.11}Cheat Sheet: Terminal Basics and Help}{15}{section.1.11}%
+\contentsline {chapter}{\numberline {2}Navigation and File Management}{16}{chapter.2}%
+\contentsline {section}{\numberline {2.1}The file system tree}{16}{section.2.1}%
+\contentsline {section}{\numberline {2.2}Practice setup for this chapter}{18}{section.2.2}%
+\contentsline {section}{\numberline {2.3}Moving around}{18}{section.2.3}%
+\contentsline {subsection}{\numberline {2.3.1}\texttt {pwd} --- print working directory}{18}{subsection.2.3.1}%
+\contentsline {subsection}{\numberline {2.3.2}\texttt {cd} --- change directory}{19}{subsection.2.3.2}%
+\contentsline {subsection}{\numberline {2.3.3}\texttt {pushd}, \texttt {popd}, \texttt {dirs} --- a stack of directories}{19}{subsection.2.3.3}%
+\contentsline {section}{\numberline {2.4}Listing files}{20}{section.2.4}%
+\contentsline {subsection}{\numberline {2.4.1}\texttt {ls} --- list directory contents}{20}{subsection.2.4.1}%
+\contentsline {section}{\numberline {2.5}Creating files and directories}{22}{section.2.5}%
+\contentsline {subsection}{\numberline {2.5.1}\texttt {mkdir} --- make directories}{22}{subsection.2.5.1}%
+\contentsline {subsection}{\numberline {2.5.2}\texttt {touch} --- create empty files or update timestamps}{23}{subsection.2.5.2}%
+\contentsline {section}{\numberline {2.6}Copying, moving and deleting}{23}{section.2.6}%
+\contentsline {subsection}{\numberline {2.6.1}\texttt {cp} --- copy files and directories}{23}{subsection.2.6.1}%
+\contentsline {subsection}{\numberline {2.6.2}\texttt {mv} --- move or rename}{25}{subsection.2.6.2}%
+\contentsline {subsection}{\numberline {2.6.3}\texttt {rm} and \texttt {rmdir} --- remove files and directories}{26}{subsection.2.6.3}%
+\contentsline {section}{\numberline {2.7}Wildcards (globbing) and brace expansion}{27}{section.2.7}%
+\contentsline {section}{\numberline {2.8}Links}{28}{section.2.8}%
+\contentsline {subsection}{\numberline {2.8.1}\texttt {ln} --- create links}{28}{subsection.2.8.1}%
+\contentsline {section}{\numberline {2.9}Inspecting files and disks}{29}{section.2.9}%
+\contentsline {subsection}{\numberline {2.9.1}\texttt {file} --- what kind of file is this?}{29}{subsection.2.9.1}%
+\contentsline {subsection}{\numberline {2.9.2}\texttt {stat} --- detailed file information}{30}{subsection.2.9.2}%
+\contentsline {subsection}{\numberline {2.9.3}\texttt {du} and \texttt {df} --- disk usage and free space}{30}{subsection.2.9.3}%
+\contentsline {section}{\numberline {2.10}Bridging terminal and Finder: \texttt {open}}{31}{section.2.10}%
+\contentsline {section}{\numberline {2.11}Common mistakes and how to fix them}{32}{section.2.11}%
+\contentsline {section}{\numberline {2.12}Exercises}{33}{section.2.12}%
+\contentsline {section}{\numberline {2.13}Cheat Sheet: Navigation and Files}{36}{section.2.13}%
+\contentsline {chapter}{\numberline {3}Viewing, Searching and Finding Files}{37}{chapter.3}%
+\contentsline {section}{\numberline {3.1}Concepts: viewing, searching, finding}{37}{section.3.1}%
+\contentsline {section}{\numberline {3.2}Practice setup for this chapter}{38}{section.3.2}%
+\contentsline {section}{\numberline {3.3}Viewing files}{39}{section.3.3}%
+\contentsline {subsection}{\numberline {3.3.1}\texttt {cat} --- print whole files}{39}{subsection.3.3.1}%
+\contentsline {subsection}{\numberline {3.3.2}\texttt {less} --- page through files}{40}{subsection.3.3.2}%
+\contentsline {subsection}{\numberline {3.3.3}\texttt {head} and \texttt {tail} --- the beginning and the end}{41}{subsection.3.3.3}%
+\contentsline {subsection}{\numberline {3.3.4}\texttt {wc} --- count lines, words and bytes}{42}{subsection.3.3.4}%
+\contentsline {section}{\numberline {3.4}Searching inside files: \texttt {grep}}{43}{section.3.4}%
+\contentsline {section}{\numberline {3.5}Finding files: \texttt {find}}{45}{section.3.5}%
+\contentsline {section}{\numberline {3.6}Spotlight from the terminal: \texttt {mdfind}}{48}{section.3.6}%
+\contentsline {section}{\numberline {3.7}Common mistakes and how to fix them}{49}{section.3.7}%
+\contentsline {section}{\numberline {3.8}Exercises}{50}{section.3.8}%
+\contentsline {section}{\numberline {3.9}Cheat Sheet: Viewing, Searching, Finding}{53}{section.3.9}%
+\contentsline {chapter}{\numberline {4}Pipes, Redirection, Exit Codes and Quoting}{54}{chapter.4}%
+\contentsline {section}{\numberline {4.1}The Unix philosophy and the three standard streams}{54}{section.4.1}%
+\contentsline {section}{\numberline {4.2}Practice setup for this chapter}{55}{section.4.2}%
+\contentsline {section}{\numberline {4.3}Redirecting output and errors}{55}{section.4.3}%
+\contentsline {subsection}{\numberline {4.3.1}Output redirection operators}{55}{subsection.4.3.1}%
+\contentsline {section}{\numberline {4.4}Redirecting input: \texttt {<}, here-documents and here-strings}{57}{section.4.4}%
+\contentsline {section}{\numberline {4.5}Pipes, \texttt {tee} and the macOS clipboard}{58}{section.4.5}%
+\contentsline {subsection}{\numberline {4.5.1}Pipelines (\texttt {|}) and \texttt {tee}}{58}{subsection.4.5.1}%
+\contentsline {subsection}{\numberline {4.5.2}\texttt {pbcopy} and \texttt {pbpaste} --- the macOS clipboard}{59}{subsection.4.5.2}%
+\contentsline {section}{\numberline {4.6}Exit codes and conditional chaining}{60}{section.4.6}%
+\contentsline {subsection}{\numberline {4.6.1}\texttt {\$?}, \texttt {\&\&}, \texttt {||}, \texttt {;}, \texttt {true} and \texttt {false}}{60}{subsection.4.6.1}%
+\contentsline {section}{\numberline {4.7}Quoting, escaping and substitution}{61}{section.4.7}%
+\contentsline {subsection}{\numberline {4.7.1}Command, arithmetic and process substitution}{61}{subsection.4.7.1}%
+\contentsline {section}{\numberline {4.8}Common mistakes and how to fix them}{62}{section.4.8}%
+\contentsline {section}{\numberline {4.9}Exercises}{63}{section.4.9}%
+\contentsline {section}{\numberline {4.10}Cheat Sheet: Pipes, Redirection, Exit Codes and Quoting}{66}{section.4.10}%
+\contentsline {chapter}{\numberline {5}Text Processing}{67}{chapter.5}%
+\contentsline {section}{\numberline {5.1}Thinking in lines and columns}{67}{section.5.1}%
+\contentsline {section}{\numberline {5.2}Practice setup for this chapter}{68}{section.5.2}%
+\contentsline {section}{\numberline {5.3}Sorting and counting: \texttt {sort} and \texttt {uniq}}{68}{section.5.3}%
+\contentsline {subsection}{\numberline {5.3.1}\texttt {sort} --- sort lines of text}{68}{subsection.5.3.1}%
+\contentsline {subsection}{\numberline {5.3.2}\texttt {uniq} --- collapse or count adjacent duplicate lines}{70}{subsection.5.3.2}%
+\contentsline {section}{\numberline {5.4}Slicing columns and characters: \texttt {cut} and \texttt {tr}}{70}{section.5.4}%
+\contentsline {subsection}{\numberline {5.4.1}\texttt {cut} --- extract columns or character ranges}{70}{subsection.5.4.1}%
+\contentsline {subsection}{\numberline {5.4.2}\texttt {tr} --- translate, squeeze or delete characters}{71}{subsection.5.4.2}%
+\contentsline {section}{\numberline {5.5}Stream editing: \texttt {sed}}{72}{section.5.5}%
+\contentsline {section}{\numberline {5.6}Field-aware processing and summaries: \texttt {awk}}{74}{section.5.6}%
+\contentsline {section}{\numberline {5.7}Building argument lists: \texttt {xargs}}{75}{section.5.7}%
+\contentsline {section}{\numberline {5.8}Common mistakes and how to fix them}{76}{section.5.8}%
+\contentsline {section}{\numberline {5.9}Exercises}{77}{section.5.9}%
+\contentsline {section}{\numberline {5.10}Cheat Sheet: Text Processing}{80}{section.5.10}%
+\contentsline {chapter}{\numberline {6}Permissions, Users and Processes}{81}{chapter.6}%
+\contentsline {section}{\numberline {6.1}Users, groups and permissions}{81}{section.6.1}%
+\contentsline {section}{\numberline {6.2}Practice setup for this chapter}{82}{section.6.2}%
+\contentsline {section}{\numberline {6.3}Identity, \texttt {umask} and \texttt {sudo}}{83}{section.6.3}%
+\contentsline {subsection}{\numberline {6.3.1}\texttt {id}, \texttt {groups}, \texttt {umask} and \texttt {sudo}}{83}{subsection.6.3.1}%
+\contentsline {section}{\numberline {6.4}Changing permissions and ownership: \texttt {chmod} and \texttt {chown}}{84}{section.6.4}%
+\contentsline {subsection}{\numberline {6.4.1}\texttt {chmod} --- change file modes}{84}{subsection.6.4.1}%
+\contentsline {subsection}{\numberline {6.4.2}\texttt {chown} and macOS extended attributes (\texttt {xattr})}{85}{subsection.6.4.2}%
+\contentsline {section}{\numberline {6.5}Processes, ports and job control}{85}{section.6.5}%
+\contentsline {subsection}{\numberline {6.5.1}\texttt {ps}, \texttt {top}, \texttt {pgrep} and \texttt {lsof} --- inspecting processes}{85}{subsection.6.5.1}%
+\contentsline {subsection}{\numberline {6.5.2}Job control and signals: \texttt {jobs}, \texttt {fg}, \texttt {bg}, \texttt {kill} and \texttt {pkill}}{87}{subsection.6.5.2}%
+\contentsline {section}{\numberline {6.6}Common mistakes and how to fix them}{88}{section.6.6}%
+\contentsline {section}{\numberline {6.7}Exercises}{88}{section.6.7}%
+\contentsline {section}{\numberline {6.8}Cheat Sheet: Permissions, Users and Processes}{91}{section.6.8}%
+\contentsline {chapter}{\numberline {7}Networking and Remote Work}{92}{chapter.7}%
+\contentsline {section}{\numberline {7.1}Networking concepts for developers}{92}{section.7.1}%
+\contentsline {section}{\numberline {7.2}Practice setup for this chapter}{93}{section.7.2}%
+\contentsline {section}{\numberline {7.3}Quick network checks on macOS: \texttt {ping}, \texttt {dig} and \texttt {ipconfig}}{93}{section.7.3}%
+\contentsline {section}{\numberline {7.4}Talking HTTP from the terminal: \texttt {curl}}{94}{section.7.4}%
+\contentsline {section}{\numberline {7.5}Secure remote login and tunnels: \texttt {ssh-keygen} and \texttt {ssh}}{95}{section.7.5}%
+\contentsline {subsection}{\numberline {7.5.1}\texttt {ssh-keygen} and \texttt {\textasciitilde /.ssh/config}}{95}{subsection.7.5.1}%
+\contentsline {subsection}{\numberline {7.5.2}\texttt {ssh} and \texttt {\textasciitilde /.ssh/config}}{96}{subsection.7.5.2}%
+\contentsline {section}{\numberline {7.6}Copying and syncing files: \texttt {scp} and \texttt {rsync}}{97}{section.7.6}%
+\contentsline {subsection}{\numberline {7.6.1}\texttt {scp} --- quick one-off remote copies}{97}{subsection.7.6.1}%
+\contentsline {subsection}{\numberline {7.6.2}\texttt {rsync} --- smart local and remote synchronisation}{98}{subsection.7.6.2}%
+\contentsline {section}{\numberline {7.7}Common mistakes and how to fix them}{99}{section.7.7}%
+\contentsline {section}{\numberline {7.8}Exercises}{100}{section.7.8}%
+\contentsline {section}{\numberline {7.9}Cheat Sheet: Networking and Remote Work}{103}{section.7.9}%
+\contentsline {chapter}{\numberline {8}Shell Configuration}{104}{chapter.8}%
+\contentsline {section}{\numberline {8.1}How zsh configures itself}{104}{section.8.1}%
+\contentsline {section}{\numberline {8.2}Practice setup for this chapter}{105}{section.8.2}%
+\contentsline {section}{\numberline {8.3}Environment variables and \texttt {PATH}}{106}{section.8.3}%
+\contentsline {subsection}{\numberline {8.3.1}\texttt {export}, \texttt {printenv}, \texttt {env} and \texttt {unset}}{106}{subsection.8.3.1}%
+\contentsline {section}{\numberline {8.4}Aliases and shell functions}{107}{section.8.4}%
+\contentsline {subsection}{\numberline {8.4.1}\texttt {alias} and \texttt {unalias}}{107}{subsection.8.4.1}%
+\contentsline {subsection}{\numberline {8.4.2}Shell functions}{108}{subsection.8.4.2}%
+\contentsline {section}{\numberline {8.5}Putting it together: a clean, fast \texttt {.zshrc} and \texttt {source}}{109}{section.8.5}%
+\contentsline {section}{\numberline {8.6}Common mistakes and how to fix them}{110}{section.8.6}%
+\contentsline {section}{\numberline {8.7}Exercises}{111}{section.8.7}%
+\contentsline {section}{\numberline {8.8}Cheat Sheet: Shell Configuration}{113}{section.8.8}%
+\contentsline {chapter}{\numberline {9}Shell Scripting with Bash}{114}{chapter.9}%
+\contentsline {section}{\numberline {9.1}Why script in Bash when your Mac uses zsh?}{114}{section.9.1}%
+\contentsline {section}{\numberline {9.2}Practice setup for this chapter}{115}{section.9.2}%
+\contentsline {section}{\numberline {9.3}Script anatomy, strict mode and variables}{115}{section.9.3}%
+\contentsline {subsection}{\numberline {9.3.1}Shebang and strict mode (\texttt {set -euo pipefail})}{115}{subsection.9.3.1}%
+\contentsline {subsection}{\numberline {9.3.2}Arguments and safe parameter expansion}{115}{subsection.9.3.2}%
+\contentsline {section}{\numberline {9.4}Conditionals: \texttt {if}, \texttt {[[ ... ]]} and \texttt {case}}{116}{section.9.4}%
+\contentsline {section}{\numberline {9.5}Loops, arrays and reading lines safely}{117}{section.9.5}%
+\contentsline {section}{\numberline {9.6}Functions, \texttt {getopts}, \texttt {trap} cleanup and debugging}{119}{section.9.6}%
+\contentsline {subsection}{\numberline {9.6.1}Debugging tools: \texttt {bash -n}, \texttt {bash -x} and \texttt {PS4}}{120}{subsection.9.6.1}%
+\contentsline {section}{\numberline {9.7}Common mistakes and how to fix them}{121}{section.9.7}%
+\contentsline {section}{\numberline {9.8}Exercises}{121}{section.9.8}%
+\contentsline {section}{\numberline {9.9}Cheat Sheet: Shell Scripting with Bash}{125}{section.9.9}%
+\contentsline {chapter}{\numberline {10}Productivity Tools}{126}{chapter.10}%
+\contentsline {section}{\numberline {10.1}Why add modern tools on top of classic Unix?}{126}{section.10.1}%
+\contentsline {section}{\numberline {10.2}Homebrew: the macOS package manager (\texttt {brew})}{127}{section.10.2}%
+\contentsline {section}{\numberline {10.3}Practice setup for this chapter}{128}{section.10.3}%
+\contentsline {section}{\numberline {10.4}Fast code search: \texttt {ripgrep} (\texttt {rg})}{128}{section.10.4}%
+\contentsline {section}{\numberline {10.5}Interactive fuzzy finding: \texttt {fzf}}{129}{section.10.5}%
+\contentsline {section}{\numberline {10.6}Processing JSON cleanly: \texttt {jq}}{130}{section.10.6}%
+\contentsline {section}{\numberline {10.7}Terminal multiplexing: \texttt {tmux}}{131}{section.10.7}%
+\contentsline {section}{\numberline {10.8}Vim basics (\texttt {vim})}{132}{section.10.8}%
+\contentsline {section}{\numberline {10.9}Common mistakes and how to fix them}{134}{section.10.9}%
+\contentsline {section}{\numberline {10.10}Exercises}{134}{section.10.10}%
+\contentsline {section}{\numberline {10.11}Cheat Sheet: Productivity Tools}{137}{section.10.11}%
+\contentsline {chapter}{\numberline {11}Git from the Command Line}{138}{chapter.11}%
+\contentsline {section}{\numberline {11.1}How Git actually works}{138}{section.11.1}%
+\contentsline {section}{\numberline {11.2}Practice setup for this chapter}{139}{section.11.2}%
+\contentsline {section}{\numberline {11.3}Configuration, staging and committing}{139}{section.11.3}%
+\contentsline {subsection}{\numberline {11.3.1}\texttt {git config}, \texttt {.gitignore}, \texttt {git status}, \texttt {git diff}, \texttt {git add} and \texttt {git commit}}{139}{subsection.11.3.1}%
+\contentsline {section}{\numberline {11.4}Inspecting history: \texttt {git log}, \texttt {git show} and \texttt {git blame}}{141}{section.11.4}%
+\contentsline {section}{\numberline {11.5}Branching, switching, merging and conflicts}{142}{section.11.5}%
+\contentsline {subsection}{\numberline {11.5.1}\texttt {git branch}, \texttt {git switch} and \texttt {git merge}}{142}{subsection.11.5.1}%
+\contentsline {section}{\numberline {11.6}Remotes and collaboration: \texttt {remote}, \texttt {push}, \texttt {clone}, \texttt {fetch}, \texttt {pull}}{143}{section.11.6}%
+\contentsline {section}{\numberline {11.7}Undoing mistakes safely (and avoiding data loss)}{144}{section.11.7}%
+\contentsline {section}{\numberline {11.8}Common mistakes and how to fix them}{145}{section.11.8}%
+\contentsline {section}{\numberline {11.9}Exercises}{146}{section.11.9}%
+\contentsline {section}{\numberline {11.10}Cheat Sheet: Git from the Command Line}{149}{section.11.10}%
+\contentsline {chapter}{\numberline {12}Capstone Projects}{150}{chapter.12}%
+\contentsline {section}{\numberline {12.1}Principles of professional command-line engineering}{150}{section.12.1}%
+\contentsline {section}{\numberline {12.2}Practice setup for this chapter}{151}{section.12.2}%
+\contentsline {section}{\numberline {12.3}Capstone glue commands: \texttt {tar}, \texttt {shasum} and \texttt {ln -sfh}}{151}{section.12.3}%
+\contentsline {subsection}{\numberline {12.3.1}\texttt {tar} and \texttt {shasum} --- cross-platform release archives}{151}{subsection.12.3.1}%
+\contentsline {section}{\numberline {12.4}Capstone 1: Log Analytics \& SLA Alert Engine}{152}{section.12.4}%
+\contentsline {section}{\numberline {12.5}Capstone 2: Zero-Downtime Atomic Release Deployer}{154}{section.12.5}%
+\contentsline {section}{\numberline {12.6}Capstone 3: Automated Git Pre-Commit Quality Gate}{155}{section.12.6}%
+\contentsline {section}{\numberline {12.7}Common mistakes in capstone automation and how to fix them}{157}{section.12.7}%
+\contentsline {section}{\numberline {12.8}Capstone Exercises}{157}{section.12.8}%
+\contentsline {section}{\numberline {12.9}Cheat Sheet: Capstone Engineering \& Glue Tools}{160}{section.12.9}%
+\contentsline {chapter}{\numberline {A}Exercise Solutions}{161}{appendix.A}%
+\contentsline {section}{\numberline {A.1}Chapter 1 Solutions: Terminal and Shell Basics}{161}{section.A.1}%
+\contentsline {section}{\numberline {A.2}Chapter 2 Solutions: Navigation and File Management}{164}{section.A.2}%
+\contentsline {section}{\numberline {A.3}Chapter 3 Solutions: Viewing, Searching and Finding}{166}{section.A.3}%
+\contentsline {section}{\numberline {A.4}Chapter 4 Solutions: Pipes, Redirection, Exit Codes and Quoting}{169}{section.A.4}%
+\contentsline {section}{\numberline {A.5}Chapter 5 Solutions: Text Processing}{172}{section.A.5}%
+\contentsline {section}{\numberline {A.6}Chapter 6 Solutions: Permissions, Users and Processes}{175}{section.A.6}%
+\contentsline {section}{\numberline {A.7}Chapter 7 Solutions: Networking and Remote Work}{178}{section.A.7}%
+\contentsline {section}{\numberline {A.8}Chapter 8 Solutions: Shell Configuration}{181}{section.A.8}%
+\contentsline {section}{\numberline {A.9}Chapter 9 Solutions: Shell Scripting with Bash}{184}{section.A.9}%
+\contentsline {section}{\numberline {A.10}Chapter 10 Solutions: Productivity Tools}{190}{section.A.10}%
+\contentsline {section}{\numberline {A.11}Chapter 11 Solutions: Git from the Command Line}{193}{section.A.11}%
+\contentsline {section}{\numberline {A.12}Chapter 12 Solutions: Capstone Projects}{196}{section.A.12}%

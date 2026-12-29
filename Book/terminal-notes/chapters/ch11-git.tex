@@ -1,0 +1,493 @@
+%% ============================================================
+%% Chapter 11: Git from the command line
+%% ============================================================
+\chapter{Git from the Command Line}
+\label{ch:git}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item explain Git's three local areas (working tree, staging area, repository) plus remotes, \texttt{HEAD} and branches;
+  \item configure Git cleanly on macOS (including ignoring Finder's \texttt{.DS\_Store} globally and handling APFS case-renames with \cmd{git mv});
+  \item craft clean, atomic commits with \cmd{git status}, \cmd{git diff}, \cmd{git add -p} and \cmd{git commit};
+  \item explore history and track down bugs with \cmd{git log}, \cmd{git show} and \cmd{git blame};
+  \item create, switch and merge branches (\cmd{git switch}, \cmd{git merge}) and resolve merge conflicts calmly;
+  \item collaborate through remotes (\cmd{git clone}, \cmd{git fetch}, \cmd{git pull}, \cmd{git push}) using a safe local bare remote;
+  \item undo mistakes safely with \cmd{git restore}, \cmd{git revert}, \cmd{git stash}, \cmd{git reset} and \cmd{git reflog}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{How Git actually works}
+
+GUI clients hide Git behind buttons until the day a merge conflict or detached \texttt{HEAD} goes wrong --- and then only the
+command line tells you the whole truth. Fortunately, Git's core model is remarkably simple once you picture \textbf{four places}:
+
+\begin{lstlisting}
+   git add                 git commit                git push
+[ Working Tree ] -----> [ Staging Area ] -----> [ Local Repo (.git) ] -----> [ Remote (origin) ]
+  (your files)   <-----   (next commit)  <-----   (commit history)    <-----   (GitHub / bare)
+               git restore            git restore --staged          git fetch / pull
+\end{lstlisting}
+
+\begin{description}
+  \item[Working tree] The ordinary files and folders you edit in your project directory.
+  \item[Staging area (also called the \emph{index})] A draft zone holding the exact changes that will go into your \emph{next} commit.
+    Having a staging area lets you fix three unrelated things in your editor and still record them as three focused, reviewable commits.
+  \item[Local repository (\texttt{.git/})] Every \texttt{git commit} freezes the staged tree into an immutable snapshot identified by a
+    40-character SHA hash (often abbreviated to 7 characters like \texttt{a1b2c3d}), storing the author, message and pointer(s) to parent commit(s).
+  \item[Branches and \texttt{HEAD}] A \textbf{branch} (such as \texttt{main} or \texttt{feat-auth}) is simply a tiny movable label pointing at one commit.
+    \textbf{\texttt{HEAD}} points to whichever branch (or commit) you currently have checked out.
+\end{description}
+
+\begin{macbox}[Three macOS-specific Git habits]
+\begin{enumerate}
+  \item \textbf{Ignore \texttt{.DS\_Store} globally:} Finder drops hidden \texttt{.DS\_Store} files into folders you open. Instead of adding \texttt{.DS\_Store}
+        to every project's \texttt{.gitignore} (annoying Linux teammates), put it once in \texttt{\textasciitilde/.config/git/ignore} --- Git automatically obeys that global ignore file!
+  \item \textbf{Case-only renames on APFS:} Because macOS's default disk is case-insensitive, \texttt{mv helper.py Helper.py} looks unchanged to \texttt{git status}.
+        Always use \textbf{\texttt{git mv helper.py Helper.py}} (or \texttt{git mv -f}) so Git records the rename for case-sensitive Linux servers!
+  \item \textbf{First run on a brand-new Mac:} Apple's \texttt{/usr/bin/git} wrapper prompts to install Xcode Command Line Tools if missing; \texttt{brew install git} gives you the very latest Git release (including \texttt{git switch} and \texttt{git restore}, introduced in Git 2.23 to replace overloaded \texttt{git checkout}).
+\end{enumerate}
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 11]
+We create a local project \texttt{calc} \emph{and} a local bare remote \texttt{origin.git} inside \texttt{\textasciitilde/terminal-practice/ch11}.
+Notice we configure \texttt{user.name} and \texttt{user.email} \textbf{locally} inside \texttt{calc} (no \texttt{--global}) so your personal \texttt{\textasciitilde/.gitconfig} is untouched!
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11
+$ cd ~/terminal-practice/ch11
+$ git init --bare -b main origin.git
+Initialized empty Git repository in /Users/student/terminal-practice/ch11/origin.git/
+$ git init -b main calc
+Initialized empty Git repository in /Users/student/terminal-practice/ch11/calc/.git/
+$ cd calc
+$ git config user.name "Alex Student"
+$ git config user.email "alex@example.edu"
+\end{lstlisting}
+(If an older Git rejects \texttt{git init -b main}, run \texttt{git init calc \&\& cd calc \&\& git symbolic-ref HEAD refs/heads/main}.)
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Configuration, staging and committing}
+
+\subsection{\texttt{git config}, \texttt{.gitignore}, \texttt{git status}, \texttt{git diff}, \texttt{git add} and \texttt{git commit}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+git config [--global] key [value]
+git status [-sb]
+git diff [--staged] [path ...]
+git add [-p] path ...
+git commit -m "message"
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+git config --list --show-origin & Show every active setting and which config file set it.\\
+git status -sb & Compact short status (\texttt{-s}) including branch and tracking info (\texttt{-b}).\\
+git diff / git diff --staged & Show unstaged edits (working tree vs index) / staged edits (index vs \texttt{HEAD}).\\
+git add -p & \textbf{Patch mode:} step through changes chunk-by-chunk (\texttt{y} stage, \texttt{n} skip, \texttt{s} split, \texttt{q} quit).\\
+git commit -v & Open \texttt{\$EDITOR} showing the full staged diff below the commit message area.\\
+git rm --cached FILE & Stop tracking \texttt{FILE} in Git \emph{without} deleting \texttt{FILE} from your disk!\\
+\end{optiontable}
+
+\cmdpart{Worked example (inside \texttt{\textasciitilde/terminal-practice/ch11/calc})}
+\begin{lstlisting}[style=numbered]
+$ printf '.DS_Store\n*.log\n.env\n' > .gitignore
+$ printf 'def add(a, b):\n    return a + b\n' > calc.py
+$ echo 'SECRET=dont-commit' > .env
+$ git status -sb
+## No commits yet on main
+?? .gitignore
+?? calc.py
+$ git add .gitignore calc.py
+$ git commit -m "Add initial add() function and .gitignore"
+[main (root-commit) 4a8f12c] Add initial add() function and .gitignore
+ 2 files changed, 5 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 calc.py
+$ printf '\ndef sub(a, b):\n    return a - b\n' >> calc.py
+$ git diff
+diff --git a/calc.py b/calc.py
+--- a/calc.py
++++ b/calc.py
+@@ -1,2 +1,5 @@
+ def add(a, b):
+     return a + b
++
++def sub(a, b):
++    return a - b
+$ git add calc.py && git commit -m "Add sub() helper"
+[main 9c1e04b] Add sub() helper
+ 1 file changed, 3 insertions(+)
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--7] Writes \texttt{.gitignore}, \texttt{calc.py} and \texttt{.env}. In \texttt{git status -sb}, \texttt{??} means untracked; notice \texttt{.env} does not appear at all because \texttt{.gitignore} already shields it!
+  \item[8--13] Stages both files and creates the first commit on \texttt{main} (your 7-character commit hash will differ from \texttt{4a8f12c}).
+  \item[14--24] Appends \texttt{sub(a, b)}; \texttt{git diff} shows \emph{unstaged} additions in \texttt{+} lines. Remember: once you run \texttt{git add calc.py}, plain \texttt{git diff} prints nothing because working tree and index now match --- use \textbf{\texttt{git diff --staged}} to review what is staged right before committing!
+  \item[25--27] Stages and commits the second snapshot cleanly.
+\end{itemize}
+
+\begin{tipbox}[Tip: Write commit messages teammates thank you for]
+Keep the first line under ~50--72 characters in the \textbf{imperative mood} (``Add retry timeout to payment client'', completing the sentence
+``If applied, this commit will \ldots''), followed by a blank line and \emph{why} the change was needed if non-obvious.
+\end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Inspecting history: \texttt{git log}, \texttt{git show} and \texttt{git blame}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+git log [--oneline --graph --decorate --all] [-n count] [-p] [-S 'text'] [path]
+git show [commit[:path]]
+git blame [-L start,end] file
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+--oneline --graph --all & Compact ASCII branch graph across all branches (great candidate for a Git alias!).\\
+-p & Include the full patch diff introduced by each commit.\\
+-S 'string' & ``Pickaxe'' search: find the exact commits that added or removed occurrences of \texttt{string}!\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ git log --oneline --graph --decorate
+* 9c1e04b (HEAD -> main) Add sub() helper
+* 4a8f12c Add initial add() function and .gitignore
+$ git log --oneline -S 'def sub'
+9c1e04b Add sub() helper
+$ git blame calc.py
+^4a8f12c (Alex Student 2026-12-29 20:02:10 +0600 1) def add(a, b):
+^4a8f12c (Alex Student 2026-12-29 20:02:10 +0600 2)     return a + b
+9c1e04b8 (Alex Student 2026-12-29 20:03:05 +0600 3) 
+9c1e04b8 (Alex Student 2026-12-29 20:03:05 +0600 4) def sub(a, b):
+9c1e04b8 (Alex Student 2026-12-29 20:03:05 +0600 5)     return a - b
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Newest commit at the top, showing \texttt{HEAD -> main} pointing at \texttt{9c1e04b}.
+  \item[4--5] \texttt{-S 'def sub'} instantly pinpoints which commit introduced \texttt{def sub}, even across thousands of commits.
+  \item[6--11] \texttt{git blame} annotates every line with the commit hash, author and timestamp that last touched it (\texttt{git show 9c1e04b} then explains \emph{why}).
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Branching, switching, merging and conflicts}
+
+\subsection{\texttt{git branch}, \texttt{git switch} and \texttt{git merge}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+git branch [-a] [-d branch]
+git switch -c new-branch          # create and switch to new-branch
+git switch existing-branch        # switch to existing-branch (git switch - returns to previous!)
+git merge branch-name             # merge branch-name into the current branch
+git merge --abort                 # cancel an in-progress conflicted merge cleanly
+\end{lstlisting}
+
+\cmdpart{Worked example: feature branch and resolving a merge conflict}
+\begin{lstlisting}[style=numbered]
+$ git switch -c feat-mul
+Switched to a new branch 'feat-mul'
+$ printf '\ndef mul(a, b):\n    return a * b  # feature version\n' >> calc.py
+$ git commit -am "Add mul() on feature branch"
+[feat-mul 7d2b81a] Add mul() on feature branch
+ 1 file changed, 3 insertions(+)
+$ git switch main
+Switched to branch 'main'
+$ printf '\ndef mul(a, b):\n    return int(a) * int(b)  # main hotfix\n' >> calc.py
+$ git commit -am "Add integer-safe mul() on main"
+[main e3f09c2] Add integer-safe mul() on main
+ 1 file changed, 3 insertions(+)
+$ git merge feat-mul
+Auto-merging calc.py
+CONFLICT (content): Merge conflict in calc.py
+Automatic merge failed; fix conflicts and then commit the result.
+$ tail -n 7 calc.py
+def mul(a, b):
+<<<<<<< HEAD
+    return int(a) * int(b)  # main hotfix
+=======
+    return a * b  # feature version
+>>>>>>> feat-mul
+\end{lstlisting}
+
+\cmdpart{Resolving the conflict in 3 calm steps}
+\begin{lstlisting}[style=numbered]
+$ cat > calc.py <<'EOF'
+def add(a, b):
+    return a + b
+
+def sub(a, b):
+    return a - b
+
+def mul(a, b):
+    return a * b
+EOF
+$ git add calc.py
+$ git commit -m "Merge feat-mul: keep polymorphic mul()"
+[main 2b7c410] Merge feat-mul: keep polymorphic mul()
+$ git branch -d feat-mul
+Deleted branch feat-mul (was 7d2b81a).
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[First block 1--12] Creates \texttt{feat-mul}, commits one version of \texttt{mul()} (\texttt{-am} stages modified \emph{already-tracked} files and commits), then switches back to \texttt{main} and commits a competing change on the exact same lines.
+  \item[First block 13--24] \texttt{git merge feat-mul} detects overlapping edits and pauses safely. Inside \texttt{calc.py}, lines between \texttt{<<<<<<< HEAD} and \texttt{=======} are what is currently on \texttt{main}; lines between \texttt{=======} and \texttt{>>>>>>> feat-mul} came from \texttt{feat-mul}. (If you ever panic, \texttt{git merge --abort} restores everything right back to before the merge!)
+  \item[Second block 1--15] Edit the file to look exactly how it should (removing all \texttt{<<<}, \texttt{===}, \texttt{>>>} markers!), run \texttt{git add calc.py} to mark the conflict resolved, run \texttt{git commit}, and tidy up the merged branch with \texttt{git branch -d feat-mul} (\texttt{-d} safely refuses to delete unmerged branches).
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Remotes and collaboration: \texttt{remote}, \texttt{push}, \texttt{clone}, \texttt{fetch}, \texttt{pull}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+git remote add origin URL
+git remote -v
+git push -u origin main           # push and set upstream tracking (-u needed once per branch)
+git clone URL [folder]
+git fetch origin                  # download remote commits safely WITHOUT modifying your branches
+git pull --ff-only                # fetch + fast-forward merge (aborts cleanly if histories diverged)
+\end{lstlisting}
+
+\cmdpart{Worked example (pushing to \texttt{../origin.git} and collaborating via a second clone)}
+\begin{lstlisting}[style=numbered]
+$ git remote add origin ~/terminal-practice/ch11/origin.git
+$ git push -u origin main
+Enumerating objects: 12, done.
+To /Users/student/terminal-practice/ch11/origin.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+$ cd ~/terminal-practice/ch11
+$ git clone origin.git teammate-calc
+Cloning into 'teammate-calc'...
+done.
+$ cd teammate-calc
+$ git config user.name "Sam Teammate" && git config user.email "sam@example.edu"
+$ echo "# Calculator" > README.md
+$ git add README.md && git commit -m "Add README" && git push
+$ cd ~/terminal-practice/ch11/calc
+$ git fetch origin
+$ git log --oneline HEAD..origin/main
+c81d90e (origin/main) Add README
+$ git pull --ff-only
+Updating 2b7c410..c81d90e
+Fast-forward
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Connects \texttt{calc} to our local bare remote \texttt{origin.git} (on GitHub this URL would be \texttt{git@github.com:org/repo.git}) and pushes \texttt{main}, linking local \texttt{main} to \texttt{origin/main} via \texttt{-u}.
+  \item[7--14] Simulates a teammate cloning \texttt{origin.git}, committing \texttt{README.md}, and pushing back to \texttt{origin}.
+  \item[15--23] Back in \texttt{calc}, \textbf{\texttt{git fetch origin}} downloads Sam's commit without touching your working files! \texttt{git log --oneline HEAD..origin/main} previews incoming commits, and \texttt{git pull --ff-only} advances \texttt{main} cleanly.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Undoing mistakes safely (and avoiding data loss)}
+
+Choose your undo tool by asking one question: \emph{has this commit already been pushed to a shared branch?}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+git stash push -m "wip" / git stash pop     # shelve uncommitted edits temporarily / restore them
+git restore --staged file                   # unstage file (keeps edits in working tree --- SAFE)
+git restore file                            # discard uncommitted edits in file (DESTRUCTIVE!)
+git revert <commit>                         # create a NEW commit undoing <commit> (SAFE for shared branches)
+git reset --soft HEAD~1                     # undo last local commit, keeping changes staged
+git reset --hard HEAD                       # wipe all staged & unstaged tracked changes (DESTRUCTIVE!)
+git clean -nd / git clean -fd               # preview (-n) / delete (-f) untracked files (DESTRUCTIVE!)
+git reflog                                  # 30-day safety net of every commit HEAD ever visited!
+\end{lstlisting}
+
+\begin{warningbox}[Warning: \texttt{git restore <file>}, \texttt{git reset --hard}, \texttt{git clean -fd} and \texttt{push --force}]
+Git protects \emph{committed} work fiercely (even an accidentally reset commit can usually be rescued from \texttt{git reflog}!),
+but \textbf{uncommitted} changes wiped by \texttt{git restore file}, \texttt{git reset --hard}, or \texttt{git clean -fd} are \textbf{gone forever} --- Git never recorded a snapshot of them!
+\begin{itemize}
+  \item Before \texttt{git clean -fd}, always run \textbf{\texttt{git clean -nd}} (dry run) first.
+  \item When in doubt, run \textbf{\texttt{git stash push -u -m "safety backup"}} instead of \texttt{reset --hard}!
+  \item Never \texttt{git push --force} to \texttt{main}; if you ever must update a personal rebased PR branch, use \texttt{git push --force-with-lease} (which aborts if anyone else pushed new commits).
+\end{itemize}
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ echo "oops broken line" >> README.md
+$ git stash push -m "experiment on README"
+Saved working directory and index state On main: experiment on README
+$ cat README.md
+# Calculator
+$ git stash pop
+Dropped refs/stash@{0} (52a19d0...)
+$ git restore README.md
+$ cat README.md
+# Calculator
+$ git revert --no-edit HEAD
+[main 6f40a11] Revert "Add README"
+ 1 file changed, 1 deletion(-)
+ delete mode 100644 README.md
+$ git reflog -n 3
+6f40a11 (HEAD -> main) HEAD@{0}: revert: Revert "Add README"
+c81d90e (origin/main) HEAD@{1}: pull --ff-only: Fast-forward
+2b7c410 HEAD@{2}: commit (merge): Merge feat-mul: keep polymorphic mul()
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--7] \texttt{git stash push -m} tucks uncommitted edits away so your working tree is clean (e.g. to switch branches urgently); \texttt{git stash pop} brings them right back.
+  \item[8--10] \texttt{git restore README.md} permanently discards the uncommitted edit to \texttt{README.md}, reverting it to \texttt{HEAD}.
+  \item[11--14] \texttt{git revert --no-edit HEAD} safely undoes the already-pushed \texttt{"Add README"} commit by recording a \emph{new} commit \texttt{6f40a11} rather than rewriting shared history.
+  \item[15--18] \texttt{git reflog} lists every commit \texttt{HEAD} pointed to locally, so if you ever accidentally ran \texttt{git reset --hard HEAD\textasciitilde1}, \texttt{git switch -c rescue c81d90e} brings your commit straight back!
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Adding \texttt{.env} to \texttt{.gitignore} \emph{after} it was already committed.] \texttt{.gitignore} only affects \emph{untracked} files; an already-tracked \texttt{.env} keeps getting committed!
+    \emph{Fix:} untrack without deleting your local file via \texttt{git rm --cached .env \&\& git commit -m "Stop tracking .env"} (and rotate any secret that ever touched a remote!).
+  \item[Committing on a ``detached HEAD''.] Running \texttt{git switch --detach a1b2c3d} and making commits leaves those commits on no branch when you switch back.
+    \emph{Fix:} run \texttt{git switch -c saved-work} immediately (or find the hash in \texttt{git reflog} and create a branch there).
+  \item[Blind \texttt{git add .} sweeping in debug junk.] Stages temporary files and \texttt{print()} debug statements together.
+    \emph{Fix:} inspect \texttt{git status -sb}, stage selectively with \texttt{git add -p}, and check \texttt{git diff --staged}.
+  \item[Amending or rebasing commits after pushing to a shared branch.] Rewrites commit hashes out from under teammates.
+    \emph{Fix:} only \texttt{--amend} or \texttt{rebase} unpushed local commits (or solo PR branches); use \texttt{git revert} on shared branches.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 11 exercises]
+Every exercise creates self-contained local repositories inside \texttt{\textasciitilde/terminal-practice/ch11-ex} with local repo \texttt{git config}, so neither your personal \texttt{\textasciitilde/.gitconfig} nor any GitHub account is touched.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex
+$ cd ~/terminal-practice/ch11-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c11e1}{Initialise, ignore and stage cleanly}
+Inside \texttt{\textasciitilde/terminal-practice/ch11-ex/e1} (\texttt{mkdir -p e1 \&\& cd e1}):
+(a) initialise a Git repository on branch \texttt{main} and set \emph{local} (not \texttt{--global}) \texttt{user.name} and \texttt{user.email};
+(b) create \texttt{.gitignore} ignoring \texttt{.DS\_Store}, \texttt{*.tmp} and \texttt{.env}, then create \texttt{.DS\_Store}, \texttt{scratch.tmp}, \texttt{.env}, \texttt{README.md} and \texttt{app.py};
+(c) verify with \texttt{git status -sb} that the three ignored files are hidden (and check \texttt{git status --ignored} to see them explicitly), then make two separate atomic commits: one for \texttt{.gitignore} + \texttt{README.md}, and a second for \texttt{app.py}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c11e2}{Untracking an accidentally committed secret \& macOS case rename}
+Continuing in \texttt{\textasciitilde/terminal-practice/ch11-ex/e1}:
+(a) force-add a fake config \texttt{local.secret} (\texttt{echo "FAKE=1" > local.secret \&\& git add local.secret \&\& git commit -m "Oops committed secret"}), add \texttt{local.secret} to \texttt{.gitignore}, modify \texttt{local.secret}, and observe in \texttt{git status} why \texttt{.gitignore} alone did not stop tracking it;
+(b) untrack \texttt{local.secret} from Git \emph{without} deleting \texttt{local.secret} from your working folder, commit that fix, and confirm \texttt{local.secret} still exists on disk and is now properly ignored;
+(c) rename \texttt{app.py} to \texttt{App.py} on macOS so Git records the case change cleanly, and commit.
+\end{exercise}
+
+\begin{exercise}{Easy}{c11e3}{History archaeology with log, show and blame}
+Using your repository in \texttt{\textasciitilde/terminal-practice/ch11-ex/e1}:
+(a) display the commit graph in one-line decorated format;
+(b) use pickaxe search (\texttt{git log -S}) to find the commit(s) that added or removed \texttt{FAKE=1};
+(c) inspect the exact diff of the second commit using \texttt{git show};
+(d) run \texttt{git blame} on \texttt{.gitignore}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c11e4}{Chunk-by-chunk staging and stash workflow}
+Set up a fresh repo in \texttt{\textasciitilde/terminal-practice/ch11-ex/e4}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex/e4 && cd ~/terminal-practice/ch11-ex/e4
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ printf 'def greet(name):\n    return "Hi " + name\n\n\n\n\ndef farewell(name):\n    return "Bye " + name\n' > msg.py
+$ git add msg.py && git commit -m "Initial msg helpers"
+\end{lstlisting}
+(a) Edit \emph{both} functions in \texttt{msg.py} at the same time (change \texttt{"Hi "} to \texttt{"Hello, "} at the top and \texttt{"Bye "} to \texttt{"Goodbye, "} at the bottom). Use \texttt{git add -p msg.py} (or verify with \texttt{git diff} and \texttt{git diff --staged}) to stage \emph{only} the \texttt{greet} change and commit it, leaving \texttt{farewell} unstaged;
+(b) stash the remaining \texttt{farewell} edit with a descriptive message while you create and commit a quick \texttt{README.md}, then pop the stash and commit the \texttt{farewell} update cleanly.
+\end{exercise}
+
+\begin{exercise}{Medium}{c11e5}{Deliberate merge conflict resolution}
+Inside \texttt{\textasciitilde/terminal-practice/ch11-ex/e5} (\texttt{mkdir -p e5 \&\& cd e5}), initialise a repo on \texttt{main} with \texttt{config.json} containing \texttt{\{"timeout": 5\}}.
+(a) Branch \texttt{tune-timeout} and commit \texttt{\{"timeout": 30\}}; switch back to \texttt{main} and commit \texttt{\{"timeout": 15, "retries": 3\}};
+(b) start \texttt{git merge tune-timeout}, observe the conflict in \texttt{git status -sb}, first practise \texttt{git merge --abort} to prove you can always back out cleanly, then run \texttt{git merge tune-timeout} again, combine both ideas into \texttt{\{"timeout": 30, "retries": 3\}}, complete the merge commit, and delete \texttt{tune-timeout}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c11e6}{Rescuing lost commits with git reflog}
+Continuing in \texttt{\textasciitilde/terminal-practice/ch11-ex/e5}:
+(a) create and commit an important file \texttt{algorithm.py} containing \texttt{"hard work"};
+(b) simulate a terrible mistake on a committed snapshot by running \texttt{git reset --hard HEAD\textasciitilde1}, and confirm \texttt{algorithm.py} vanished from \texttt{ls} and \texttt{git log};
+(c) use \texttt{git reflog} to locate the ``lost'' commit hash and recover \texttt{algorithm.py} back onto \texttt{main} without losing a single byte!
+\end{exercise}
+
+\begin{exercise}{Hard}{c11e7}{Finding the exact bug commit with git bisect}
+Set up a 6-commit history inside \texttt{\textasciitilde/terminal-practice/ch11-ex/e7} where one commit silently broke a calculation:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex/e7 && cd ~/terminal-practice/ch11-ex/e7
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ printf 'factor=2\n' > rate.sh && git add rate.sh && git commit -m "c1: init factor"
+$ echo '# docs 1' >> rate.sh && git commit -am "c2: docs 1"
+$ echo '# docs 2' >> rate.sh && git commit -am "c3: docs 2"
+$ printf 'factor=0\n# docs 2\n' > rate.sh && git commit -am "c4: refactor config"
+$ echo '# docs 3' >> rate.sh && git commit -am "c5: docs 3"
+$ echo '# docs 4' >> rate.sh && git commit -am "c6: docs 4"
+\end{lstlisting}
+Write a tiny test command \texttt{bash -c 'source ./rate.sh \&\& (( factor == 2 ))'} and use \textbf{\texttt{git bisect}} (\texttt{git bisect start}, \texttt{git bisect bad HEAD}, \texttt{git bisect good <c1-hash>}, \texttt{git bisect run ...}, followed by \texttt{git bisect reset}) to automatically binary-search the history and identify \texttt{c4} as the exact culprit commit, then undo \texttt{c4} safely on \texttt{main}!
+\end{exercise}
+
+\begin{exercise}{Hard}{c11e8}{Real-world scenario: two-developer sprint with bare remote \& production hotfix}
+Simulate a realistic team sprint locally inside \texttt{\textasciitilde/terminal-practice/ch11-ex/e8}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch11-ex/e8 && cd ~/terminal-practice/ch11-ex/e8
+$ git init --bare -b main hub.git
+$ git clone hub.git dev-alice
+$ cd dev-alice && git config user.name "Alice" && git config user.email "alice@example.edu"
+$ printf 'VERSION = "1.0.0"\n' > app.py
+$ git add app.py && git commit -m "Release 1.0.0" && git push -u origin main
+$ cd ~/terminal-practice/ch11-ex/e8 && git clone hub.git dev-bob
+$ cd dev-bob && git config user.name "Bob" && git config user.email "bob@example.edu"
+\end{lstlisting}
+Execute the full workflow:
+(a) in \texttt{dev-alice}, start branch \texttt{feat-health}, add a \texttt{health()} function to \texttt{app.py} and bump \texttt{VERSION = "1.1.0"}, commit and push \texttt{feat-health} to \texttt{origin};
+(b) meanwhile an urgent bug hits production: in \texttt{dev-bob}, branch \texttt{hotfix-1.0.1} off \texttt{main}, bump \texttt{VERSION = "1.0.1"} and add a \texttt{timeout = 5} line, merge \texttt{hotfix-1.0.1} into \texttt{main}, tag it \texttt{git tag v1.0.1}, and push both \texttt{main} and the tag (\texttt{git push origin main v1.0.1});
+(c) back in \texttt{dev-alice}, fetch \texttt{origin} (including tags), update local \texttt{main} with \texttt{git pull --ff-only}, merge \texttt{feat-health} into \texttt{main} resolving the \texttt{VERSION} conflict to \texttt{"1.1.0"} while preserving Bob's \texttt{timeout = 5}, push \texttt{main}, and verify \texttt{git log --oneline --graph --decorate --all} from \texttt{dev-bob} after pulling.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Git from the Command Line}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command} & \textbf{What it does}\\
+\cheatgroup{Setup and inspection}
+git init -b main \textrm{/} git clone URL & Create new repo on \texttt{main} / clone remote repo\\
+git config [--global] user.name "Name" & Set commit author name (omit \texttt{--global} for repo-only)\\
+git status -sb & Compact branch + staged/unstaged file status\\
+git diff \textrm{/} git diff --staged & Unstaged changes / staged changes ready to commit\\
+\cheatgroup{Staging and committing}
+git add file \textrm{/} git add -p & Stage whole file / review \& stage chunk-by-chunk\\
+git commit -m "Imperative summary" & Record staged snapshot (\texttt{-v} shows diff in editor)\\
+git mv old.py New.py & Move/rename (required for case-only renames on macOS!)\\
+git rm --cached secret.env & Untrack file from Git while keeping it on disk\\
+\cheatgroup{History and bug hunting}
+git log --oneline --graph --decorate --all & Visual branch history graph\\
+git log -S 'code' -p & Find commits that added/removed \texttt{'code'} with diffs\\
+git show HASH \textrm{/} git blame file & Show one commit's patch / author \& commit per line\\
+git bisect start / bad / good / run & Binary-search commit history to locate a regression\\
+\cheatgroup{Branches, merging and remotes}
+git switch -c feat \textrm{/} git switch main & Create \& enter branch \texttt{feat} / switch to \texttt{main} (\texttt{-} toggles)\\
+git merge feat \textrm{/} git merge --abort & Merge \texttt{feat} into current branch / cancel conflicted merge\\
+git branch -a \textrm{/} git branch -d feat & List local+remote branches / delete merged branch\\
+git fetch origin \textrm{/} git pull --ff-only & Download remote updates safely / fast-forward local branch\\
+git push -u origin feat & Push branch and link upstream tracking\\
+\cheatgroup{Stashing and undoing}
+git stash push -m "wip" \textrm{/} git stash pop & Shelve uncommitted changes / re-apply latest stash\\
+git restore --staged f \textrm{/} git restore f & Unstage \texttt{f} (safe) / \textbf{discard} uncommitted edits in \texttt{f}!\\
+git revert HASH & Safely undo a pushed commit by creating a new inverse commit\\
+git clean -nd \textrm{/} git clean -fd & Preview (\texttt{-n}) / \textbf{permanently delete} (\texttt{-f}) untracked files\\
+git reflog & Rescue commits after an accidental \texttt{reset}\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} add \texttt{.DS\_Store} to \texttt{\textasciitilde/.config/git/ignore} once; use \texttt{git mv} for case changes; use \texttt{git revert} (not \texttt{reset}) on shared branches.
+\end{cheatsheet}

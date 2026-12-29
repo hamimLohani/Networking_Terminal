@@ -1,0 +1,860 @@
+%% ============================================================
+%% Chapter 3: Viewing, searching and finding files
+%% ============================================================
+\chapter{Viewing, Searching and Finding Files}
+\label{ch:viewing}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item print and page through files with \cmd{cat}, \cmd{less}, \cmd{head} and \cmd{tail};
+  \item follow a growing log file live;
+  \item count lines, words and bytes with \cmd{wc};
+  \item search inside files with \cmd{grep}, using basic and extended regular expressions;
+  \item search whole directory trees for text, filtered by file type;
+  \item locate files by name, type, size, age and more with \cmd{find}, and act on the results safely;
+  \item use Spotlight from the terminal with \cmd{mdfind};
+  \item know which \cmd{grep} and \cmd{find} features differ between macOS and Linux.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Concepts: viewing, searching, finding}
+
+Three different questions need three different tools:
+
+\begin{description}
+  \item[``What is in this file?''] --- \emph{viewing}: \texttt{cat} dumps a file to the screen,
+    \texttt{less} lets you scroll and search, \texttt{head} and \texttt{tail} show the start or end.
+  \item[``Which lines contain this text?''] --- \emph{searching content}: \texttt{grep} reads files
+    line by line and prints the lines that match a \textbf{pattern}.
+  \item[``Where is the file called \ldots?''] --- \emph{finding files}: \texttt{find} walks the directory
+    tree and tests each file's name, type, size, date or permissions. It does not look inside files
+    (unless you combine it with \texttt{grep}). \texttt{mdfind} asks Spotlight's index instead, which is fast but less precise.
+\end{description}
+
+\subsection*{Text files and binary files}
+
+Unix tools are designed for \textbf{text}: lines of characters ending in a newline. Source code,
+logs, CSV, JSON, Markdown and configuration files are all text. Images, PDFs, Word files and compiled
+programs are \textbf{binary}; printing them with \texttt{cat} shows garbage and can even confuse your
+terminal (if that happens, type \texttt{reset} and press \key{Return}). Use \texttt{file} (Chapter~\ref{ch:files})
+when unsure.
+
+\subsection*{Regular expressions in one page}
+
+A \textbf{regular expression} (regex) is a pattern that describes text. \texttt{grep}, \texttt{sed},
+\texttt{awk}, \texttt{find -regex}, \texttt{rg}, editors and every programming language use them.
+There are two classic flavours in Unix tools: \textbf{basic} (BRE, default in \texttt{grep} and \texttt{sed})
+and \textbf{extended} (ERE, \texttt{grep -E}, \texttt{sed -E}, \texttt{awk}). Use ERE: fewer backslashes.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Pattern} & \textbf{Meaning} & \textbf{Example and matches}\\
+\midrule
+\texttt{abc} & the literal text & \texttt{error} matches ``an error occurred''\\
+\texttt{.} & any single character & \texttt{h.t}: hat, hot, h9t\\
+\texttt{[abc]} & one of these characters & \texttt{gr[ae]y}: gray, grey\\
+\texttt{[\textasciicircum abc]} & any character \emph{except} these & \texttt{[\textasciicircum 0-9]}: a non-digit\\
+\texttt{[[:digit:]]} & a POSIX class (also \texttt{alpha}, \texttt{space}, \texttt{upper}, \ldots) & a digit\\
+\texttt{\textasciicircum} / \texttt{\$} & start / end of line & \texttt{\textasciicircum\#}: lines starting with \#\\
+\texttt{*} & zero or more of the previous item & \texttt{ab*c}: ac, abc, abbbc\\
+\texttt{+} & (ERE) one or more & \texttt{[0-9]+}: 7, 42, 2026\\
+\texttt{?} & (ERE) zero or one & \texttt{colou?r}: color, colour\\
+\texttt{\{n,m\}} & (ERE) between n and m times & \texttt{[0-9]\{3\}}: exactly three digits\\
+\texttt{a|b} & (ERE) a or b & \texttt{WARN|ERROR}\\
+\texttt{( )} & (ERE) grouping & \texttt{(ab)+}: ab, abab\\
+\texttt{\textbackslash.} & a literal dot (escape a special char) & \texttt{\textbackslash.py\$}: ends in .py\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{notebox}[Note: Regex is not glob]
+In a glob (Chapter~\ref{ch:files}) \texttt{*} means ``any characters'' on its own; in a regex,
+\texttt{*} means ``repeat the previous item'' and ``any characters'' is \texttt{.*}. Always put a regex in
+\textbf{single quotes} so the shell does not try to expand it as a glob first.
+\end{notebox}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 3]
+The \texttt{cat > file <<'EOF'} lines write everything up to the line \texttt{EOF} into the file
+(a \emph{here-document}, explained in Chapter~\ref{ch:pipes}). While you type them, zsh shows a
+\texttt{heredoc>} prompt. You can also paste each block in one go.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch03/src ~/terminal-practice/ch03/docs/old
+$ cd ~/terminal-practice/ch03
+$ cat > server.log <<'EOF'
+2026-12-28 09:15:02 INFO [web] GET /index.html 200 192.168.1.10
+2026-12-28 09:15:07 INFO [web] GET /about.html 200 192.168.1.11
+2026-12-28 09:16:44 WARN [db] Slow query took 2300ms
+2026-12-28 09:17:01 ERROR [web] GET /api/orders 500 192.168.1.10
+2026-12-28 09:18:22 INFO [auth] User alice logged in
+2026-12-28 09:19:05 ERROR [db] Connection refused: postgres:5432
+2026-12-28 09:20:13 INFO [web] GET /index.html 200 10.0.0.5
+2026-12-28 09:21:40 WARN [auth] Failed login for user bob
+2026-12-28 09:22:18 INFO [auth] User bob logged in
+2026-12-28 09:23:59 ERROR [web] GET /api/cart 404 10.0.0.7
+EOF
+$ cat > src/app.py <<'EOF'
+import os
+from util import greet
+
+# TODO: read the name from the command line
+def main():
+    name = os.environ.get("USER", "world")
+    print(greet(name))
+
+if __name__ == "__main__":
+    main()
+EOF
+$ cat > src/util.py <<'EOF'
+def greet(name):
+    # TODO: support other languages
+    return "Hello, " + name + "!"
+EOF
+$ echo "# Guide" > docs/guide.md
+$ echo "# FAQ - todo: write answers" > docs/faq.md
+$ echo "# Notes from 2025" > docs/old/2025-notes.md
+$ touch -t 202501150900 docs/old/2025-notes.md
+$ touch docs/empty.md
+$ seq 1 200 > numbers.txt
+\end{lstlisting}
+\texttt{seq 1 200} prints the numbers 1 to 200, one per line --- a convenient long file.
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Viewing files}
+
+\subsection{\texttt{cat} --- print whole files}
+
+\texttt{cat} (``concatenate'') prints one or more files one after the other. Use it for short files;
+for anything longer than a screen use \texttt{less}.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+cat [-n] [-b] [-s] [-v] [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-n & Number all output lines.\\
+-b & Number non-blank lines only.\\
+-s & Squeeze multiple blank lines into one.\\
+-v & Show non-printing characters visibly (e.g. \texttt{\textasciicircum M} for Windows line endings).\\
+-e & Like \texttt{-v}, and mark line ends with \texttt{\$} (reveals trailing spaces).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ cat src/util.py
+def greet(name):
+    # TODO: support other languages
+    return "Hello, " + name + "!"
+$ cat -n src/util.py
+     1  def greet(name):
+     2      # TODO: support other languages
+     3      return "Hello, " + name + "!"
+$ cat docs/guide.md docs/faq.md
+# Guide
+# FAQ - todo: write answers
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Prints the file exactly as it is.
+  \item[5--8] \texttt{-n} adds line numbers --- handy when an error message says ``line 3''.
+  \item[9--11] Two files are printed back to back. This is the original meaning of ``concatenate''.
+\end{itemize}
+
+\begin{macbox}
+GNU \texttt{cat} has \texttt{-A} (show all) and long options such as \texttt{--number}. BSD \texttt{cat}
+on macOS has neither; use \texttt{cat -e} or \texttt{cat -vet} to reveal hidden characters.
+\end{macbox}
+
+\subsection{\texttt{less} --- page through files}
+
+\texttt{less} shows a file one screen at a time and lets you scroll and search. It never loads the
+whole file into memory, so it opens multi-gigabyte logs instantly. It is the same program \texttt{man} uses.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+less [options] file ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-N & Show line numbers.\\
+-S & Chop long lines instead of wrapping (scroll sideways with arrow keys).\\
+-i & Case-insensitive search (unless the search contains capitals).\\
+-R & Show colour escape codes as colours (for coloured output piped into \texttt{less}).\\
+-F & Quit immediately if the file fits on one screen.\\
++F & Start in ``follow'' mode, like \texttt{tail -f}.\\
++G & Start at the end of the file.\\
+\end{optiontable}
+
+\cmdpart{Keys inside less}
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Key} & \textbf{Action}\\
+\midrule
+\key{Space} \textrm{or} \key{f} / \key{b} & Forward / back one screen\\
+\key{d} / \key{u} & Down / up half a screen\\
+\key{j} / \key{k} \textrm{or arrows} & One line down / up\\
+\key{g} / \key{G} & First / last line\\
+\texttt{50g} & Go to line 50\\
+\texttt{/pattern} / \texttt{?pattern} & Search forward / backward (regex)\\
+\key{n} / \key{N} & Next / previous match\\
+\texttt{\&pattern} & Show only lines matching pattern (\texttt{\&} + \key{Return} shows all again)\\
+\key{F} & Follow the end of the file; \key{Ctrl}+\key{C} stops following\\
+\key{-N} \textrm{(typed inside less)} & Toggle line numbers\\
+\key{v} & Open the file in your editor\\
+\key{q} & Quit\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ less -N server.log
+      1 2026-12-28 09:15:02 INFO [web] GET /index.html 200 192.168.1.10
+      2 2026-12-28 09:15:07 INFO [web] GET /about.html 200 192.168.1.11
+      3 2026-12-28 09:16:44 WARN [db] Slow query took 2300ms
+      ...
+     10 2026-12-28 09:23:59 ERROR [web] GET /api/cart 404 10.0.0.7
+server.log (END)
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Opens the log with line numbers.
+  \item[2--6] The file content. Now type \texttt{/ERROR} and \key{Return}: the first \texttt{ERROR} is highlighted;
+        \key{n} jumps to the next. Type \texttt{\&WARN} and \key{Return} to see only the \texttt{WARN} lines.
+  \item[7] \texttt{(END)} means you are at the end of the file. Press \key{q} to quit.
+\end{itemize}
+
+\begin{tipbox}[Tip: less as your default pager]
+Many tools (\texttt{git log}, \texttt{man}) send long output to the program named in the \texttt{PAGER}
+variable, which is \texttt{less} by default. Setting \texttt{export LESS='-R -i'} in \texttt{\textasciitilde/.zshrc}
+(Chapter~\ref{ch:config}) gives colour support and smart case-insensitive searching everywhere.
+\end{tipbox}
+
+\subsection{\texttt{head} and \texttt{tail} --- the beginning and the end}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+head [-n count] [-c bytes] [file ...]
+tail [-n count] [-f | -F] [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-n 5 & First (head) or last (tail) 5 lines; the default is 10.\\
+tail -n +5 & Everything \emph{from} line 5 to the end.\\
+-c 100 & Bytes instead of lines.\\
+tail -f & Follow: keep printing new lines as they are appended.\\
+tail -F & Follow by name: keep going even if the file is rotated or recreated.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ head -n 3 numbers.txt
+1
+2
+3
+$ tail -n 2 server.log
+2026-12-28 09:22:18 INFO [auth] User bob logged in
+2026-12-28 09:23:59 ERROR [web] GET /api/cart 404 10.0.0.7
+$ tail -n +198 numbers.txt
+198
+199
+200
+$ head -n 55 numbers.txt | tail -n 3
+53
+54
+55
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] The first three lines.
+  \item[5--7] The last two lines of the log --- where the newest entries are.
+  \item[8--11] \texttt{+198} means ``start at line 198''.
+  \item[12--15] A preview of pipes (Chapter~\ref{ch:pipes}): \texttt{head} keeps lines 1--55, and \texttt{tail}
+        keeps the last three of those, so you see lines 53--55.
+\end{itemize}
+
+\subsubsection*{Following a log live}
+
+Open a second Terminal tab (\key{Cmd}+\key{T}). In the first tab:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03
+$ tail -f server.log
+\end{lstlisting}
+In the second tab:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03
+$ echo "2026-12-28 09:30:00 ERROR [web] Timeout" >> server.log
+\end{lstlisting}
+The new line appears immediately in the first tab. Press \key{Ctrl}+\key{C} there to stop following.
+(\texttt{>>} appends; Chapter~\ref{ch:pipes}.) Remove the extra line afterwards by re-running the setup block if you want the
+outputs below to match exactly.
+
+\subsection{\texttt{wc} --- count lines, words and bytes}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+wc [-l] [-w] [-c] [-m] [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-l & Lines (strictly: newline characters).\\
+-w & Words (runs of non-space characters).\\
+-c & Bytes.\\
+-m & Characters (differs from bytes for non-ASCII text).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ wc server.log
+      10      80     592 server.log
+$ wc -l server.log numbers.txt
+      10 server.log
+     200 numbers.txt
+     210 total
+$ wc -l < server.log
+      10
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Default output: lines, words, bytes, name.
+  \item[3--6] With several files you also get a total.
+  \item[7--8] Reading from standard input (\texttt{<}, Chapter~\ref{ch:pipes}) prints the number without a file name.
+        Note that BSD \texttt{wc} pads numbers with spaces; GNU \texttt{wc} does not in this case. In scripts,
+        strip the spaces (e.g. \lstinline|$(( $(wc -l < file) ))|) before comparing.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Searching inside files: \texttt{grep}}
+
+\texttt{grep} (``global regular expression print'') prints every line that matches a pattern.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+grep [options] 'pattern' [file ...]
+grep [options] -e 'pattern1' -e 'pattern2' [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-i & Ignore case.\\
+-v & Invert: print lines that do \emph{not} match.\\
+-n & Prefix each line with its line number.\\
+-c & Print only the count of matching lines (per file).\\
+-l & Print only the names of files that contain a match.\\
+-L & Print names of files that contain \emph{no} match.\\
+-w & Match whole words only (\texttt{-w log} does not match \texttt{login}).\\
+-x & Match whole lines only.\\
+-o & Print only the matching part, one match per line.\\
+-E & Extended regular expressions (\texttt{+ ? | ( ) \{\}} work without backslashes).\\
+-F & Fixed string: treat the pattern literally, no regex at all.\\
+-r & Recursive: search directories.\\
+-h / -H & Hide / show file names in the output.\\
+-A n / -B n / -C n & Show n lines After / Before / around each match (context).\\
+-m n & Stop after n matches.\\
+-q & Quiet: print nothing, only set the exit status (for scripts).\\
+--include='*.py' & With \texttt{-r}: only search matching file names.\\
+--exclude-dir=dir & With \texttt{-r}: skip directories with this name.\\
+--color=auto & Highlight matches (often set by default via an alias).\\
+\end{optiontable}
+
+\cmdpart{Worked example: basic searches}
+\begin{lstlisting}[style=numbered]
+$ grep ERROR server.log
+2026-12-28 09:17:01 ERROR [web] GET /api/orders 500 192.168.1.10
+2026-12-28 09:19:05 ERROR [db] Connection refused: postgres:5432
+2026-12-28 09:23:59 ERROR [web] GET /api/cart 404 10.0.0.7
+$ grep -c ERROR server.log
+3
+$ grep -n -i 'warn' server.log
+3:2026-12-28 09:16:44 WARN [db] Slow query took 2300ms
+8:2026-12-28 09:21:40 WARN [auth] Failed login for user bob
+$ grep -v INFO server.log | grep -v ERROR
+2026-12-28 09:16:44 WARN [db] Slow query took 2300ms
+2026-12-28 09:21:40 WARN [auth] Failed login for user bob
+$ grep -w bob server.log
+2026-12-28 09:21:40 WARN [auth] Failed login for user bob
+2026-12-28 09:22:18 INFO [auth] User bob logged in
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Every line containing the text \texttt{ERROR}. Matching is case-sensitive by default.
+  \item[5--6] \texttt{-c} counts matching lines instead of printing them.
+  \item[7--9] \texttt{-i} ignores case so \texttt{warn} finds \texttt{WARN}; \texttt{-n} prefixes line numbers.
+  \item[10--12] \texttt{-v} inverts the match. Chaining two \texttt{grep -v} with a pipe removes both kinds of lines.
+  \item[13--15] \texttt{-w} only matches \texttt{bob} as a whole word (it would not match \texttt{bobby}).
+\end{itemize}
+
+\cmdpart{Worked example: regular expressions}
+\begin{lstlisting}[style=numbered]
+$ grep -E ' (404|500) ' server.log
+2026-12-28 09:17:01 ERROR [web] GET /api/orders 500 192.168.1.10
+2026-12-28 09:23:59 ERROR [web] GET /api/cart 404 10.0.0.7
+$ grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' server.log
+192.168.1.10
+192.168.1.11
+192.168.1.10
+10.0.0.5
+10.0.0.7
+$ grep -E '^2026-12-28 09:2[0-9]' server.log | wc -l
+       4
+$ grep -F '[db]' server.log
+2026-12-28 09:16:44 WARN [db] Slow query took 2300ms
+2026-12-28 09:19:05 ERROR [db] Connection refused: postgres:5432
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{-E} enables alternation \texttt{|} and grouping \texttt{( )}. The spaces around the group make sure
+        we match the status code, not digits inside a time or IP address.
+  \item[4--9] \texttt{-o} prints only the matched text. The pattern is four groups of digits separated by escaped dots: a
+        (simplified) IPv4 address. This is how you extract data rather than whole lines.
+  \item[10--11] \texttt{\textasciicircum} anchors to the start of the line: entries between 09:20 and 09:29. Piping into \texttt{wc -l} counts them.
+  \item[12--14] \texttt{-F} treats \texttt{[db]} literally. Without \texttt{-F}, \texttt{[db]} would be a character class matching any line containing ``d'' or ``b''.
+\end{itemize}
+
+\cmdpart{Worked example: searching a project}
+\begin{lstlisting}[style=numbered]
+$ grep -rn TODO .
+./src/app.py:4:# TODO: read the name from the command line
+./src/util.py:2:    # TODO: support other languages
+$ grep -rni --include='*.md' todo .
+./docs/faq.md:1:# FAQ - todo: write answers
+$ grep -rl 'def ' src
+src/app.py
+src/util.py
+$ grep -n -A2 'def main' src/app.py
+5:def main():
+6-    name = os.environ.get("USER", "world")
+7-    print(greet(name))
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{-r} searches every file below \texttt{.} (the current directory). Each match shows \texttt{file:line:text}.
+  \item[4--5] Case-insensitive, restricted to Markdown files by \texttt{--include}. The glob is quoted so zsh does not expand it.
+  \item[6--8] \texttt{-l} lists only file names --- perfect input for other commands.
+  \item[9--12] \texttt{-A2} shows two lines of context after the match. Context lines use \texttt{-} instead of \texttt{:} after the number.
+\end{itemize}
+
+\begin{macbox}
+macOS ships \textbf{BSD grep} (\texttt{grep --version} prints something like
+\texttt{grep (BSD grep, GNU compatible) 2.6.0-FreeBSD}). It supports almost every everyday GNU option, but:
+\begin{itemize}
+  \item \texttt{grep -P} (Perl-compatible regex, e.g. \texttt{\textbackslash d}, lookahead) is \textbf{not available}.
+        Use \texttt{grep -E '[0-9]'}, or install ripgrep (\texttt{rg}, Chapter~\ref{ch:productivity}) or GNU grep
+        (\texttt{brew install grep}, which installs it as \texttt{ggrep}).
+  \item Always give \texttt{grep -r} a directory (\texttt{.}). Recent GNU grep searches \texttt{.} by default; BSD grep
+        may instead wait for keyboard input or print a warning.
+  \item \texttt{\textbackslash w}, \texttt{\textbackslash s} and \texttt{\textbackslash b} are GNU extensions. BSD grep accepts some of them, but
+        the portable forms are \texttt{[[:alnum:]\_]}, \texttt{[[:space:]]} and \texttt{-w}.
+  \item Performance on large trees is noticeably slower than GNU grep or ripgrep.
+\end{itemize}
+\end{macbox}
+
+\begin{checkbox}
+Support for \texttt{\textbackslash w}, \texttt{\textbackslash s}, \texttt{\textbackslash b} and \texttt{\textbackslash<} \texttt{\textbackslash>} in BSD grep has
+changed between macOS releases. If you need them, test on your machine first:
+\lstinline!echo 'a b' | grep -E 'a\sb'!. If nothing is printed, use the POSIX classes.
+\end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Finding files: \texttt{find}}
+
+\texttt{find} walks a directory tree and evaluates an \textbf{expression} for every file and
+directory it meets. The expression is made of \textbf{tests} (\texttt{-name}, \texttt{-type},
+\texttt{-size}, \ldots) and \textbf{actions} (\texttt{-print}, \texttt{-exec}, \texttt{-delete}). If you
+give no action, \texttt{-print} is assumed.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+find starting-path ... [tests] [actions]
+\end{lstlisting}
+
+\cmdpart{Key tests}
+\begin{optiontable}
+-name 'pat' & Base name matches a glob (case-sensitive). Quote the pattern!\\
+-iname 'pat' & Same, ignoring case.\\
+-path 'pat' & The whole path matches a glob, e.g. \texttt{'*/old/*'}.\\
+-type f / d / l & Regular file / directory / symbolic link.\\
+-size +1M / -size -10k & Larger than 1 MiB / smaller than 10 KiB (\texttt{c} = bytes).\\
+-mtime -7 / +30 & Modified less than 7 / more than 30 days ago.\\
+-mmin -60 & Modified in the last 60 minutes.\\
+-newer file & Modified more recently than \texttt{file}.\\
+-empty & Empty files and empty directories.\\
+-perm -u+x & Has (at least) the user-execute permission.\\
+-user name & Owned by user \texttt{name}.\\
+-maxdepth n / -mindepth n & Limit how deep \texttt{find} goes.\\
+\end{optiontable}
+
+\cmdpart{Operators and actions}
+\begin{optiontable}
+expr1 expr2 & AND (implicit): both must be true.\\
+-o & OR.\\
+! expr \textrm{or} -not expr & NOT.\\
+\textbackslash( ... \textbackslash) & Grouping (escaped so the shell does not interpret the parentheses).\\
+-print & Print the path (default action).\\
+-print0 & Print paths separated by NUL bytes, for \texttt{xargs -0} (Chapter~\ref{ch:text}).\\
+-exec cmd \{\} \textbackslash; & Run \texttt{cmd} once per file; \texttt{\{\}} is replaced by the path.\\
+-exec cmd \{\} + & Run \texttt{cmd} with many paths at once (much faster).\\
+-ok cmd \{\} \textbackslash; & Like \texttt{-exec} but asks for confirmation each time.\\
+-delete & Delete each matching file. \textbf{Dangerous.}\\
+-prune & Do not descend into this directory.\\
+-ls & Print an \texttt{ls -l}-style line for each match.\\
+\end{optiontable}
+
+\cmdpart{Worked example: by name and type}
+\begin{lstlisting}[style=numbered]
+$ find . -name '*.md'
+./docs/guide.md
+./docs/faq.md
+./docs/empty.md
+./docs/old/2025-notes.md
+$ find . -type d
+.
+./src
+./docs
+./docs/old
+$ find . -maxdepth 1 -type f
+./server.log
+./numbers.txt
+$ find . -name '*.py' -o -name '*.log'
+./server.log
+./src/app.py
+./src/util.py
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--5] Every file whose name ends in \texttt{.md}, at any depth. The pattern is in quotes so that \texttt{find}, not zsh, interprets the \texttt{*}.
+  \item[6--10] Only directories. \texttt{.} itself is included.
+  \item[11--13] \texttt{-maxdepth 1} stays in the starting directory. (Put \texttt{-maxdepth} before the other tests.)
+  \item[14--17] \texttt{-o} means OR. The order of results is the order in which \texttt{find} reads directories --- not alphabetical.
+\end{itemize}
+
+\cmdpart{Worked example: by size, age and emptiness}
+\begin{lstlisting}[style=numbered]
+$ find . -type f -size -1k
+./docs/empty.md
+$ find . -type f -empty
+./docs/empty.md
+$ find . -type f -mtime +365
+./docs/old/2025-notes.md
+$ find . -type f -mmin -60 -name '*.py'
+./src/app.py
+./src/util.py
+$ find docs -type f -newer docs/guide.md
+docs/faq.md
+docs/empty.md
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] \texttt{-size -1k} means ``less than 1 KiB, rounded up to whole KiB'' --- in practice only empty files. Rounding makes small
+        sizes surprising; use \texttt{c} (bytes) for precision, e.g. \texttt{-size -100c}.
+  \item[3--4] \texttt{-empty} is the clear way to ask for empty files.
+  \item[5--6] Modified more than 365 days ago: the file whose date we set with \texttt{touch -t}.
+  \item[7--9] Python files changed in the last hour (you just created them). Tests are combined with AND.
+  \item[10--12] Files changed after \texttt{guide.md} was. Your result depends on the order in which you created the files.
+        Notice that the paths now start with \texttt{docs/}: \texttt{find} prints paths relative to the starting point you gave it.
+\end{itemize}
+
+\cmdpart{Worked example: acting on results}
+\begin{lstlisting}[style=numbered]
+$ find . -name '*.py' -exec wc -l {} \;
+      10 ./src/app.py
+       3 ./src/util.py
+$ find . -name '*.py' -exec wc -l {} +
+      10 ./src/app.py
+       3 ./src/util.py
+      13 total
+$ find . -name '*.py' -exec grep -l TODO {} +
+./src/app.py
+./src/util.py
+$ find . -path ./docs/old -prune -o -name '*.md' -print
+./docs/guide.md
+./docs/faq.md
+./docs/empty.md
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] For every match, \texttt{find} runs \texttt{wc -l ./src/app.py}, then \texttt{wc -l ./src/util.py}. The \texttt{\textbackslash;}
+        marks the end of the command; the backslash stops the shell from treating \texttt{;} as a command separator.
+  \item[4--7] With \texttt{+}, \texttt{find} collects paths and runs \texttt{wc -l ./src/app.py ./src/util.py} once,
+        so \texttt{wc} also prints a total. Prefer \texttt{+} whenever the command accepts several files.
+  \item[8--10] Combining \texttt{find} (which files) with \texttt{grep -l} (which contain the text).
+  \item[11--14] \texttt{-prune} skips \texttt{docs/old}. Read it as: ``if the path is \texttt{./docs/old}, prune it; otherwise,
+        if the name ends in \texttt{.md}, print it''. The explicit \texttt{-print} is needed so that pruned directories are not printed.
+\end{itemize}
+
+\begin{warningbox}[Warning: find -delete and -exec rm]
+\texttt{find ... -delete} and \texttt{find ... -exec rm \{\} +} delete \emph{every} match, recursively, without asking
+and without the Trash. Always run the same \texttt{find} command \textbf{without} the action first, read the list, and only
+then add \texttt{-delete}. Put \texttt{-delete} \emph{last}: \texttt{find . -delete -name '*.tmp'} would delete
+\emph{everything} below \texttt{.} because the tests after an action no longer filter it. Use \texttt{-ok rm \{\} \textbackslash;}
+when you want to confirm each file.
+\end{warningbox}
+
+\begin{lstlisting}[style=numbered]
+$ touch a.tmp b.tmp
+$ find . -name '*.tmp'
+./a.tmp
+./b.tmp
+$ find . -name '*.tmp' -delete
+$ find . -name '*.tmp'
+\end{lstlisting}
+Line 1 creates two throw-away files, line 2 previews the matches, line 5 deletes exactly those, and line 6
+confirms that nothing is left.
+
+\begin{macbox}
+\begin{itemize}
+  \item \textbf{A starting path is required} on macOS: \texttt{find -name '*.md'} is an error; write \texttt{find . -name '*.md'}.
+        GNU find defaults to \texttt{.}.
+  \item \textbf{No \texttt{-printf}} in BSD find. Use \texttt{-exec stat -f '\%z \%N' \{\} +} instead
+        (\texttt{-printf '\%s \%p\textbackslash n'} on Linux).
+  \item \textbf{Regex flavour}: \texttt{find -E . -regex '.*\textbackslash.(py|md)'} on macOS (the \texttt{-E} goes before the path);
+        GNU uses \texttt{-regextype posix-extended}. In both, \texttt{-regex} matches the \emph{whole} path.
+  \item Size suffixes: BSD supports \texttt{c}, \texttt{k}, \texttt{M}, \texttt{G}, \texttt{T}, \texttt{P}; GNU also has \texttt{b} (512-byte blocks) and uses \texttt{k}, \texttt{M}, \texttt{G}.
+  \item \texttt{brew install findutils} provides GNU find as \texttt{gfind} if you need GNU behaviour.
+\end{itemize}
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Spotlight from the terminal: \texttt{mdfind}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+mdfind [-onlyin dir] [-name name] [-count] query
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-name text & Match file names containing \texttt{text}.\\
+-onlyin dir & Limit the search to a directory tree.\\
+-count & Print only the number of matches.\\
+-live & Keep running and update as files change.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ mdfind -name server.log
+/Users/student/terminal-practice/ch03/server.log
+$ mdfind -onlyin ~/terminal-practice "Connection refused"
+/Users/student/terminal-practice/ch03/server.log
+$ mdfind -onlyin ~/Documents "kMDItemContentType == 'com.adobe.pdf'" | head -3
+/Users/student/Documents/cv.pdf
+/Users/student/Documents/lecture-notes.pdf
+/Users/student/Documents/transcript.pdf
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Searches the Spotlight index for files with that name, anywhere on the disk, almost instantly.
+  \item[3--4] A content search: Spotlight also indexes the text inside many files.
+  \item[5--8] A metadata query: all PDFs in \texttt{Documents} (first three shown). \texttt{mdls file} lists the metadata attributes of any file.
+\end{itemize}
+
+\begin{checkbox}
+\texttt{mdfind} only knows what Spotlight has indexed. Brand-new files can take a few seconds to appear,
+folders excluded in \emph{System Settings $\rightarrow$ Spotlight} are never found, and some file types or hidden
+folders are not indexed at all. Use \texttt{find} when you need a guaranteed, exact answer. The classic
+\texttt{locate} command exists on macOS but its database is not built by default; I suggest not enabling it, since
+\texttt{mdfind} covers the same need.
+\end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Unquoted patterns.] \texttt{find . -name *.md} lets zsh expand \texttt{*.md} first (or fail with
+    \texttt{no matches found}). \emph{Fix:} \texttt{find . -name '*.md'}; same for \texttt{grep 'a.*b'} and \texttt{--include='*.py'}.
+  \item[Regex special characters taken literally.] \texttt{grep 'file.txt'} also matches \texttt{fileXtxt};
+    \texttt{grep '[error]'} matches any line with an e, r or o. \emph{Fix:} escape (\texttt{file\textbackslash.txt}) or use \texttt{grep -F}.
+  \item[Using \texttt{+}, \texttt{?} or \texttt{|} without \texttt{-E}.] \texttt{grep 'WARN|ERROR'} searches for the literal text \texttt{WARN|ERROR}.
+    \emph{Fix:} \texttt{grep -E 'WARN|ERROR'} (or \texttt{grep -e WARN -e ERROR}).
+  \item[\texttt{cat} on a huge or binary file.] The terminal floods or shows garbage. \emph{Fix:} \key{Ctrl}+\key{C}, then
+    \texttt{reset}; use \texttt{less}, \texttt{head} or \texttt{file} first.
+  \item[\texttt{grep pattern} with no file.] It waits for keyboard input and looks frozen. \emph{Fix:} \key{Ctrl}+\key{C}; give a file or \texttt{-r .}.
+  \item[Forgetting the starting path on macOS.] \texttt{find -name x} errors. \emph{Fix:} \texttt{find . -name x}.
+  \item[Wrong order with \texttt{-delete} or OR.] \texttt{find . -name '*.py' -o -name '*.md' -delete} deletes only \texttt{.md}
+    files because AND binds tighter than OR. \emph{Fix:} group: \lstinline|find . \( -name '*.py' -o -name '*.md' \) -print|, and preview first.
+  \item[Using \texttt{grep -P} from a Linux answer.] \texttt{grep: invalid option -- P}. \emph{Fix:} rewrite with \texttt{-E} and POSIX classes, or use \texttt{rg}.
+  \item[Searching \texttt{.git} or \texttt{node\_modules}.] Recursive searches become slow and noisy. \emph{Fix:} \texttt{--exclude-dir=.git --exclude-dir=node\_modules}, or use \texttt{rg}, which skips them automatically.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 3 exercises]
+Run the chapter's practice setup (above) first, then:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch03-ex
+$ cd ~/terminal-practice/ch03-ex
+$ cp -R ~/terminal-practice/ch03/. .
+\end{lstlisting}
+The last line copies the \emph{contents} of the \texttt{ch03} folder (including hidden files) into the exercise folder,
+so the examples above keep working unchanged.
+\end{setupbox}
+
+\begin{exercise}{Easy}{c3e1}{Heads, tails and counts}
+In \texttt{\textasciitilde/terminal-practice/ch03-ex}: (a) print the first 4 lines of \texttt{server.log};
+(b) print the last line of \texttt{numbers.txt}; (c) print \texttt{numbers.txt} from line 196 onwards;
+(d) print how many lines, words and bytes \texttt{src/app.py} contains; (e) print only the number of lines of every
+\texttt{.py} file in \texttt{src} together with a total, using one \texttt{wc} command.
+\end{exercise}
+
+\begin{exercise}{Easy}{c3e2}{Driving less}
+Open \texttt{numbers.txt} in \texttt{less} with line numbers. Without leaving \texttt{less}: (a) jump to the end;
+(b) jump to line 100; (c) search for the first line containing \texttt{77}, then the next one;
+(d) show only lines containing \texttt{5}; (e) quit. List the keys you pressed.
+\end{exercise}
+
+\begin{exercise}{Easy}{c3e3}{First grep searches}
+Using \texttt{server.log}: (a) print all lines from the \texttt{auth} component (the text \texttt{[auth]});
+(b) count how many requests returned status \texttt{200}; (c) print all lines that are \emph{not} \texttt{INFO},
+with line numbers; (d) print lines mentioning \texttt{alice} or \texttt{bob} in any case.
+\end{exercise}
+
+\begin{exercise}{Medium}{c3e4}{Extract with regular expressions}
+Set up an extra file:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ cat > contacts.txt <<'EOF'
+Alice Smith, alice@example.com, +880-1711-000111
+Bob Jones, bob.jones@uni.edu, 017-1122-3344
+Carol, no email given, +1-555-0100
+Dave, dave_99@mail.example.org, n/a
+EOF
+\end{lstlisting}
+(a) Print only the e-mail addresses (one per line) with \texttt{grep -oE}. (b) Print the lines that contain
+\emph{no} e-mail address. (c) Print only the times (\texttt{HH:MM:SS}) of all \texttt{ERROR} lines in \texttt{server.log}.
+(d) Print every line of \texttt{server.log} where the HTTP status code is in the 400--599 range.
+\end{exercise}
+
+\begin{exercise}{Medium}{c3e5}{Search a code base}
+In \texttt{\textasciitilde/terminal-practice/ch03-ex}: (a) list every file that contains \texttt{TODO} in any case,
+file names only; (b) show every \texttt{TODO} in Python files with file name and line number, plus one line of context
+after each match; (c) list the files under \texttt{docs} that do \emph{not} contain the word \texttt{todo} (any case);
+(d) count \texttt{import} lines in each Python file.
+\end{exercise}
+
+\begin{exercise}{Medium}{c3e6}{find by attributes}
+Set up:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch03-ex
+$ mkdir -p build/cache
+$ head -c 2000000 /dev/zero > build/app.bin
+$ head -c 500 /dev/zero > build/cache/small.bin
+$ touch -t 202510010800 build/cache/stale.txt
+\end{lstlisting}
+Write \texttt{find} commands to list: (a) all files larger than 1 MiB; (b) all files smaller than 1000 bytes that are
+not empty; (c) all files not modified in the last 30 days; (d) all directories under \texttt{build};
+(e) every file in the exercise folder \emph{except} those under \texttt{build}, using \texttt{-prune}.
+\end{exercise}
+
+\begin{exercise}{Hard}{c3e7}{find with actions}
+Still in \texttt{ch03-ex}: (a) print the size in bytes and the path of every \texttt{.bin} file using \texttt{find} with
+\texttt{-exec} and the macOS \texttt{stat}, and give the Linux \texttt{-printf} equivalent; (b) find all \texttt{.md} or
+\texttt{.py} files modified in the last day and print them in \texttt{ls -l} style, using correct grouping;
+(c) create three \texttt{*.tmp} files in \texttt{build/cache}, preview them with \texttt{find}, then delete exactly those with
+\texttt{find} --- following the warning in this chapter; (d) explain the difference between
+\texttt{-exec \ldots\ \{\} \textbackslash;} and \texttt{-exec \ldots\ \{\} +} using \texttt{echo} as the command.
+\end{exercise}
+
+\begin{exercise}{Hard}{c3e8}{Real-world scenario: production incident triage}
+At 03:00 the on-call alert fires: ``checkout is failing''. You get a folder of log files. Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch03-ex/incident/logs
+$ cd ~/terminal-practice/ch03-ex/incident/logs
+$ cat > api-2026-12-27.log <<'EOF'
+2026-12-27 23:58:01 INFO [checkout] order 1001 ok
+2026-12-27 23:59:12 INFO [search] query=shoes
+EOF
+$ cat > api-2026-12-28.log <<'EOF'
+2026-12-28 02:51:09 INFO [checkout] order 1002 ok
+2026-12-28 02:55:43 WARN [payments] latency 1800ms
+2026-12-28 02:58:10 ERROR [payments] gateway timeout order=1003
+2026-12-28 02:58:11 ERROR [checkout] order 1003 failed: payment error
+2026-12-28 02:59:30 ERROR [payments] gateway timeout order=1004
+2026-12-28 02:59:31 ERROR [checkout] order 1004 failed: payment error
+2026-12-28 03:00:02 INFO [search] query=boots
+EOF
+$ cat > worker-2026-12-28.log <<'EOF'
+2026-12-28 02:57:55 WARN [queue] retry payments job 77
+2026-12-28 02:58:30 ERROR [queue] payments job 77 dead-lettered
+EOF
+\end{lstlisting}
+From \texttt{incident/logs}, answer with commands: (a) which log files contain any \texttt{ERROR}?
+(b) how many \texttt{ERROR} lines does each file have? (c) what is the timestamp of the very first \texttt{ERROR} or \texttt{WARN}
+across all files (hint: \texttt{grep -h} and \texttt{sort}, Chapter~\ref{ch:text}, or just inspect)? (d) list the order numbers that failed;
+(e) show each \texttt{ERROR} in \texttt{api-2026-12-28.log} with one line of context before it.
+Finally, write a two-sentence incident summary based on your findings.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Viewing, Searching, Finding}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.40\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command} & \textbf{What it does}\\
+\cheatgroup{Viewing}
+cat -n f & Print file with line numbers\\
+cat -e f & Show line ends (\$) and hidden characters\\
+less -N f & Page with line numbers (q quits)\\
+\textrm{in less:} /pat n N g G 50g \&pat F & Search, next, prev, top, end, line 50, filter, follow\\
+head -n 20 f \textrm{/} tail -n 20 f & First / last 20 lines\\
+tail -n +5 f & From line 5 to the end\\
+tail -f f \textrm{/} tail -F f & Follow a growing file (by name with -F)\\
+wc -l f \textrm{/} wc -l < f & Count lines (with / without name)\\
+\cheatgroup{grep}
+grep -n 'pat' f & Matching lines with numbers\\
+grep -i \textrm{/} -v \textrm{/} -w \textrm{/} -x & Ignore case / invert / word / whole line\\
+grep -c 'pat' f & Count matching lines\\
+grep -oE 'regex' f & Print only the matched text\\
+grep -E 'a|b' \textrm{/} grep -F '[x]' & Extended regex / literal string\\
+grep -rn 'pat' . & Recursive search with line numbers\\
+grep -rl 'pat' . \textrm{/} -L & Files with / without a match\\
+--include='*.py' --exclude-dir=.git & Filter recursive search\\
+grep -C 2 'pat' f & Two lines of context around matches\\
+grep -q 'pat' f & Silent test, use exit status\\
+\cheatgroup{Regex}
+. * \textasciicircum{} \$ [abc] [\textasciicircum{}abc] & Any char, repeat, start, end, set, not-set\\
++ ? \{n,m\} | ( ) & ERE only: 1+, 0-1, range, or, group\\
+{}[[:digit:]] [[:space:]] [[:alpha:]] & Portable character classes\\
+\cheatgroup{find}
+find . -name '*.md' \textrm{/} -iname & By name / ignoring case\\
+find . -type f \textrm{/} d \textrm{/} l & Files / directories / links\\
+find . -size +1M \textrm{/} -size -100c & Bigger than 1 MiB / under 100 bytes\\
+find . -mtime -7 \textrm{/} -mmin -30 & Changed in last 7 days / 30 minutes\\
+find . -empty \textrm{/} -maxdepth 1 & Empty / do not recurse\\
+find . \textbackslash( -name a -o -name b \textbackslash) & OR with grouping\\
+find . -path ./x -prune -o ... -print & Skip a directory\\
+find . -name '*.py' -exec wc -l \{\} + & Run a command on all matches\\
+find . -name '*.tmp' -delete & Delete matches (preview first!)\\
+find -E . -regex '.*\textbackslash.(py|md)' & Regex on whole path (macOS)\\
+\cheatgroup{Spotlight}
+mdfind -name x \textrm{/} mdfind -onlyin d 'text' & Indexed name / content search\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} no \texttt{grep -P}, no \texttt{find -printf}; \texttt{find} needs a path; quote every pattern.
+\end{cheatsheet}

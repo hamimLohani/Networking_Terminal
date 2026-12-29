@@ -1,0 +1,615 @@
+%% ============================================================
+%% Chapter 4: Pipes, redirection, exit codes and quoting
+%% ============================================================
+\chapter{Pipes, Redirection, Exit Codes and Quoting}
+\label{ch:pipes}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item explain standard input, standard output and standard error, and know their file descriptor numbers;
+  \item redirect output and errors safely to files or \texttt{/dev/null}, and avoid clobbering input files;
+  \item feed input to commands with \texttt{<}, here-documents (\texttt{<<}), here-strings (\texttt{<<<}) and process substitution (\texttt{<(...)});
+  \item connect small tools into pipelines with \texttt{|}, split streams with \cmd{tee}, and use the macOS clipboard tools \cmd{pbcopy} and \cmd{pbpaste};
+  \item inspect exit codes (\texttt{\$?}, \texttt{\$pipestatus}) and chain commands conditionally with \texttt{\&\&} and \texttt{||};
+  \item choose accurately between single quotes, double quotes, backslashes, \texttt{\$'...'} and command substitution \texttt{\$(...)}, knowing where zsh differs from bash.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{The Unix philosophy and the three standard streams}
+
+Unix tools follow a simple design rule: \emph{write programs that do one thing well, and write them to work together
+through text streams}. Instead of one giant program that searches logs, extracts IP addresses, counts duplicates and
+formats a report, you snap four small programs together like building blocks.
+
+Every running command starts life connected to three numbered communication channels, called \textbf{standard streams}
+(or \textbf{file descriptors}):
+
+\begin{center}
+\small
+\begin{tabular}{@{}clll@{}}
+\toprule
+\textbf{Number} & \textbf{Short name} & \textbf{Full name} & \textbf{Connected to by default}\\
+\midrule
+\texttt{0} & \texttt{stdin}  & Standard input  & Your keyboard\\
+\texttt{1} & \texttt{stdout} & Standard output & Your terminal window\\
+\texttt{2} & \texttt{stderr} & Standard error  & Your terminal window\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Why are there \emph{two} output channels when both print to the same window? Because normal data and diagnostic messages
+must not get mixed together. If you save a program's output into a CSV file, you do not want a ``Warning: slow connection''
+line hidden in row 412 of your data; you want the CSV data in the file (\texttt{stdout}) and the warning on your screen
+(\texttt{stderr}).
+
+\begin{lstlisting}
+               +-------------+  1: stdout (normal output)
+  0: stdin --> |   command   | ---------------------------> terminal / file / pipe
+               +-------------+  2: stderr (errors/warnings)
+                      |-----------------------------------> terminal / log file
+\end{lstlisting}
+
+\textbf{Redirection} disconnects one of these numbered channels from the terminal and plugs it into a file.
+A \textbf{pipe} plugs \texttt{stdout} of one command directly into \texttt{stdin} of the next command.
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 4]
+Run these commands to create a clean folder and sample files for the worked examples in this chapter.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04
+$ cd ~/terminal-practice/ch04
+$ printf 'banana\napple\ncherry\napple\n' > fruits.txt
+$ printf 'alpha\nbeta\ngamma\n' > list-a.txt
+$ printf 'alpha\nbeta-2\ngamma\n' > list-b.txt
+$ printf 'host=db.internal\nport=5432\nuser=app\n' > app.conf
+\end{lstlisting}
+\texttt{printf} prints formatted text; unlike \texttt{echo}, \lstinline|printf 'a\nb\n'| interprets \texttt{\textbackslash n}
+identically in zsh, bash and \texttt{/bin/sh}.
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Redirecting output and errors}
+
+The shell processes redirection operators \emph{before} starting the command, and removes them from the argument list so
+the command itself never knows whether its output is going to a screen or a file.
+
+\subsection{Output redirection operators}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+command > file            # write stdout to file (overwrites!)
+command >> file           # append stdout to file
+command 2> file           # write stderr to file (overwrites!)
+command 2>> file          # append stderr to file
+command > file 2>&1       # write both stdout and stderr to file (portable)
+command &> file           # shorthand in zsh and bash for > file 2>&1
+command > /dev/null       # discard stdout
+command 2> /dev/null      # discard stderr
+\end{lstlisting}
+
+\cmdpart{Key options and shell settings}
+\begin{optiontable}
+setopt NO\_CLOBBER & (zsh; \texttt{set -C} in bash) Refuse to overwrite an existing file with \texttt{>}.\\
+>| file & Force overwrite even when \texttt{NO\_CLOBBER} is active.\\
+/dev/null & The Unix ``black hole'' device: anything written to it disappears; reading it gives immediate end-of-file.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{>} truncates existing files immediately]
+As soon as you press Return on \texttt{command > existing.txt}, the shell empties \texttt{existing.txt} to zero bytes
+\emph{before} \texttt{command} even starts. Never redirect into the same file you are reading
+(\texttt{sort fruits.txt > fruits.txt} destroys \texttt{fruits.txt}, leaving it completely empty!).
+Write to a new file first (\texttt{sort fruits.txt > fruits.sorted \&\& mv fruits.sorted fruits.txt}), or enable
+\texttt{setopt NO\_CLOBBER} in zsh.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ls fruits.txt missing.txt
+ls: missing.txt: No such file or directory
+fruits.txt
+$ ls fruits.txt missing.txt > found.txt
+ls: missing.txt: No such file or directory
+$ cat found.txt
+fruits.txt
+$ ls fruits.txt missing.txt > found.txt 2> errors.txt
+$ cat errors.txt
+ls: missing.txt: No such file or directory
+$ echo "--- run 2 ---" >> found.txt
+$ cat found.txt
+fruits.txt
+--- run 2 ---
+$ ls fruits.txt missing.txt > all.txt 2>&1
+$ cat all.txt
+ls: missing.txt: No such file or directory
+fruits.txt
+$ ls fruits.txt missing.txt 2> /dev/null
+fruits.txt
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{ls} receives one real file and one missing file. It writes the error to \texttt{stderr} (line 2)
+        and the valid file name to \texttt{stdout} (line 3). Both appear in your terminal.
+  \item[4--7] \texttt{> found.txt} redirects \emph{only} descriptor 1 (\texttt{stdout}). The error on descriptor 2 still
+        prints on screen, while \texttt{fruits.txt} goes into \texttt{found.txt}.
+  \item[8--10] Redirects \texttt{stdout} to \texttt{found.txt} and \texttt{stderr} to \texttt{errors.txt}. Nothing prints on screen.
+  \item[11--14] \texttt{>>} appends to the end of \texttt{found.txt} without erasing its existing line.
+  \item[15--18] Read \texttt{> all.txt 2>\&1} from left to right: first point \texttt{stdout} (1) at \texttt{all.txt}, then point
+        \texttt{stderr} (2) at \emph{wherever descriptor 1 currently points} (\texttt{\&1}). Both streams now go to \texttt{all.txt}.
+  \item[19--20] Silences error messages by sending \texttt{stderr} to \texttt{/dev/null}. Useful when searching directories where
+        a few subfolders might deny permission, though you should not hide errors blindly in scripts.
+\end{itemize}
+
+\begin{notebox}[Note: Why order matters in \texttt{> all.txt 2>\&1}]
+The shell reads redirections strictly left to right. If you write \texttt{ls ... 2>\&1 > all.txt}, the shell first points
+\texttt{stderr} at where \texttt{stdout} currently goes (your terminal!), and \emph{then} moves \texttt{stdout} to \texttt{all.txt}.
+As a result, errors still appear on your terminal. Always put \texttt{> file} \emph{before} \texttt{2>\&1}.
+\end{notebox}
+
+%% ------------------------------------------------------------
+\section{Redirecting input: \texttt{<}, here-documents and here-strings}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+command < file            # read stdin from file
+command <<EOF             # here-document (variables/commands expand)
+lines of text...
+EOF
+command <<'EOF'           # quoted here-document (completely literal)
+lines of text...
+EOF
+command <<< "string"      # here-string: feed one string + newline to stdin
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ wc -l fruits.txt
+       4 fruits.txt
+$ wc -l < fruits.txt
+       4
+$ cat <<EOF
+User: $USER
+Dir:  $(pwd)
+EOF
+User: student
+Dir:  /Users/student/terminal-practice/ch04
+$ cat <<'EOF'
+User: $USER
+Dir:  $(pwd)
+EOF
+User: $USER
+Dir:  $(pwd)
+$ tr 'a-z' 'A-Z' <<< "hello zsh"
+HELLO ZSH
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Passed as an argument, \texttt{fruits.txt} is opened by \texttt{wc} itself, so \texttt{wc} knows and prints its name.
+  \item[3--4] With \texttt{< fruits.txt}, the \emph{shell} opens the file and feeds it to \texttt{wc}'s \texttt{stdin}. \texttt{wc} never sees
+        a file name, so it prints only the number (handy when assigning a count to a variable).
+  \item[5--10] An unquoted delimiter (\texttt{<<EOF}) feeds every line up to \texttt{EOF} into \texttt{cat}'s \texttt{stdin}, expanding
+        variables (\texttt{\$USER}) and command substitutions (\texttt{\$(pwd)}). The closing \texttt{EOF} must sit alone at the start of its line with no trailing spaces.
+  \item[11--16] Quoting the delimiter (\texttt{<<'EOF'}) turns off all expansion inside the block --- ideal when generating scripts or config files containing \texttt{\$}.
+  \item[17--18] A here-string (\texttt{<<<}) sends a single string (plus a newline) into \texttt{stdin} without needing \texttt{echo}. Here \texttt{tr} converts lowercase letters to uppercase.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Pipes, \texttt{tee} and the macOS clipboard}
+
+\subsection{Pipelines (\texttt{|}) and \texttt{tee}}
+
+A pipe (\texttt{|}) connects \texttt{stdout} of the left-hand command to \texttt{stdin} of the right-hand command.
+Both commands run \textbf{at the same time}, streaming data through an in-memory buffer managed by macOS; no temporary
+file is written to disk. Notice that \texttt{|} forwards \emph{only} \texttt{stdout}; \texttt{stderr} still prints on the
+screen unless you write \texttt{|\&} (shorthand in zsh and bash 4+ for \texttt{2>\&1 |}).
+
+Sometimes you want to see output on your terminal (or pass it down a pipeline) \emph{and} save a copy to a file at the
+same time. That is what \texttt{tee} (named after a plumber's T-junction) does.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+cmd1 | cmd2 | cmd3
+cmd1 |& cmd2                     # pipe both stdout and stderr into cmd2
+cmd1 | tee [-a] file | cmd2      # write a copy to file AND pass stdout on
+\end{lstlisting}
+
+\cmdpart{Key options for \texttt{tee}}
+\begin{optiontable}
+-a & Append to \texttt{file} instead of overwriting it.\\
+-i & Ignore interrupt signals (\key{Ctrl}+\key{C}).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ grep -v '^cherry$' fruits.txt | sort | uniq -c
+   2 apple
+   1 banana
+$ sort fruits.txt | tee sorted-fruits.txt | wc -l
+       4
+$ cat sorted-fruits.txt
+apple
+apple
+banana
+cherry
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Three tools cooperate: \texttt{grep -v} filters out \texttt{cherry}, \texttt{sort} orders the remaining lines so identical words
+        are adjacent, and \texttt{uniq -c} (Chapter~\ref{ch:text}) counts consecutive duplicates.
+  \item[4--5] \texttt{sort} outputs 4 sorted lines; \texttt{tee} writes those 4 lines into \texttt{sorted-fruits.txt} \emph{and} passes the
+        exact same 4 lines down the pipe to \texttt{wc -l}, which prints \texttt{4}.
+  \item[6--10] Confirming that \texttt{sorted-fruits.txt} captured the intermediate stage of the pipeline.
+\end{itemize}
+
+\begin{macbox}[zsh \texttt{MULTIOS}: multiple redirections]
+In bash, \texttt{echo hi > a.txt > b.txt} writes \texttt{hi} only to \texttt{b.txt} (leaving \texttt{a.txt} empty).
+In zsh, the \texttt{MULTIOS} option is enabled by default, so zsh secretly acts like \texttt{tee} and writes \texttt{hi} to
+\emph{both} files! Even so, prefer explicit \texttt{tee} whenever others might run your command in bash or a script.
+\end{macbox}
+
+\subsection{\texttt{pbcopy} and \texttt{pbpaste} --- the macOS clipboard}
+
+macOS gives you direct pipe access to the system pasteboard (clipboard), so you never have to drag-select long output
+with a trackpad.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+command | pbcopy          # copy stdout into the macOS clipboard
+pbpaste > file            # write the macOS clipboard to stdout / file
+pbpaste | command         # pipe clipboard text into a command
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-Prefer txt & (\texttt{pbpaste}) Request plain text from the clipboard.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ pwd | tr -d '\n' | pbcopy
+$ pbpaste
+/Users/student/terminal-practice/ch04%
+$ pbpaste | wc -c
+      37
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1] Copies your current path into the clipboard, using \texttt{tr -d '\textbackslash n'} to strip the trailing newline so pasting into a browser or chat box does not submit the line. Press \key{Cmd}+\key{V} in any Mac app to paste it.
+  \item[2--3] Prints the clipboard back out. Look closely at the trailing \texttt{\%} (usually shown in inverse video by zsh):
+        when a program's output does \emph{not} end with a newline, zsh prints a highlighted \texttt{\%} and starts a new line so your prompt is not overwritten! Bash would instead print the next prompt right after \texttt{ch04}.
+  \item[4--5] Counts the exact bytes currently on the clipboard (your length depends on your username).
+\end{itemize}
+
+\begin{macbox}
+\texttt{pbcopy} and \texttt{pbpaste} (``pasteboard copy/paste'') exist only on macOS. On Linux X11 desktops people use
+\texttt{xclip -selection clipboard} or \texttt{xsel --clipboard}; on Wayland desktops, \texttt{wl-copy} and \texttt{wl-paste}.
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Exit codes and conditional chaining}
+
+Every Unix command returns an integer between \texttt{0} and \texttt{255} when it finishes, called its \textbf{exit status} or \textbf{exit code}:
+
+\begin{itemize}
+  \item \textbf{\texttt{0} means success} (``zero errors''). Notice this is the opposite of C or Python booleans!
+  \item \textbf{Non-zero (\texttt{1}--\texttt{255}) means failure or ``not found''.} For example, \texttt{grep} exits with \texttt{0} if it found
+        at least one match, \texttt{1} if it found zero matches, and \texttt{2} if the file did not exist or the regex was invalid.
+        The shell itself uses \texttt{126} (permission denied / not executable), \texttt{127} (command not found) and \texttt{128 + N} (killed by signal \texttt{N}; \key{Ctrl}+\key{C} gives \texttt{130}).
+\end{itemize}
+
+The special variable \texttt{\$?} holds the exit code of the \textbf{most recently completed} foreground command.
+
+\subsection{\texttt{\$?}, \texttt{\&\&}, \texttt{||}, \texttt{;}, \texttt{true} and \texttt{false}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+echo $?                   # exit code of the immediately preceding command
+cmd1 ; cmd2               # run cmd1, then run cmd2 regardless
+cmd1 && cmd2              # run cmd2 ONLY IF cmd1 succeeded (exit 0)
+cmd1 || cmd2              # run cmd2 ONLY IF cmd1 failed (exit non-zero)
+true / false              # builtins that do nothing and exit 0 / exit 1
+\end{lstlisting}
+
+\cmdpart{Key options for pipeline exit status}
+\begin{optiontable}
+echo \$pipestatus & (zsh) Array of exit codes for every stage of the last pipeline.\\
+echo "\$\{PIPESTATUS[@]\}" & (bash) Bash equivalent of \texttt{\$pipestatus}.\\
+setopt PIPE\_FAIL & (zsh; \texttt{set -o pipefail} in bash) A pipeline fails if \emph{any} stage fails, not just the last.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ grep -q apple fruits.txt
+$ echo $?
+0
+$ grep -q mango fruits.txt
+$ echo $?
+1
+$ grep -q apple fruits.txt && echo "Found apple" || echo "No apple"
+Found apple
+$ mkdir -p build && cd build && pwd
+/Users/student/terminal-practice/ch04/build
+$ cd ~/terminal-practice/ch04
+$ grep mango fruits.txt | wc -l
+       0
+$ echo "overall=$?  stages=($pipestatus)"
+overall=0  stages=(1 0)
+$ setopt PIPE_FAIL
+$ grep mango fruits.txt | wc -l
+       0
+$ echo $?
+1
+$ unsetopt PIPE_FAIL
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{grep -q} prints nothing, exiting \texttt{0} because \texttt{apple} is in \texttt{fruits.txt}. \texttt{echo \$?} prints \texttt{0}.
+        (If you ran \texttt{echo \$?} a second time, it would print \texttt{0} for the first \texttt{echo}!)
+  \item[4--6] \texttt{mango} is absent, so \texttt{grep -q} exits \texttt{1}.
+  \item[7--8] \texttt{\&\&} runs \texttt{echo "Found apple"} because \texttt{grep} exited \texttt{0}; since \texttt{echo} also succeeds, \texttt{||} is skipped.
+  \item[9--11] A classic safe habit: \texttt{cd build} runs \emph{only} if \texttt{mkdir -p build} succeeded. Compare \texttt{cd typo; rm *} (disaster!) with \texttt{cd typo \&\& rm *} (stops immediately when \texttt{cd} fails). Line 11 returns to \texttt{ch04}.
+  \item[12--15] By default, a pipeline's exit status is the exit status of its \textbf{last} command. Here \texttt{grep} failed (\texttt{1}),
+        but \texttt{wc -l} succeeded (\texttt{0}), so \texttt{\$?} is \texttt{0}! zsh's \texttt{\$pipestatus} exposes every stage: \texttt{1 0}.
+  \item[16--21] Turning on \texttt{PIPE\_FAIL} makes the pipeline return the rightmost non-zero exit code (\texttt{1}). We turn it back off on line 21 so interactive experiments behave normally.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Quoting, escaping and substitution}
+
+Before running a command, the shell scans your line for special characters (\texttt{space}, \texttt{*}, \texttt{?}, \texttt{\$},
+\texttt{>}, \texttt{|}, \texttt{\&}, \texttt{;}, \texttt{( )}, \texttt{\textasciitilde}, \texttt{\textbackslash}, quotes). \textbf{Quoting} controls which of these stay special and which become plain characters.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+\textbf{Form} & \textbf{What still expands inside?} & \textbf{Best used for}\\
+\midrule
+\texttt{'single quotes'} & \textbf{Nothing} at all (cannot even contain \texttt{'}) & Regexes, URLs, JSON, literal \texttt{\$}\\
+\texttt{"double quotes"} & \texttt{\$var}, \texttt{\$(cmd)}, \texttt{\$((math))}, and \texttt{\textbackslash\$ \textbackslash" \textbackslash\textbackslash\ \textbackslash`} & Paths or text containing variables and spaces\\
+\texttt{\textbackslash c} (backslash) & Nothing for the single character \texttt{c} & Escaping one space or symbol (\lstinline|My\ File.txt|)\\
+\texttt{\$'ANSI-C quotes'} & Escape sequences \texttt{\textbackslash n}, \texttt{\textbackslash t}, \texttt{\textbackslash'} & Passing literal tabs, newlines or single quotes\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Command, arithmetic and process substitution}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+$(command)                # replaced by stdout of command (trailing newlines stripped)
+$(( expression ))         # replaced by integer arithmetic result
+<(command)                # replaced by a temporary file path connected to command's stdout
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ item="fuji apple"
+$ price=3
+$ echo 'Item: $item costs $((price * 4)) USD'
+Item: $item costs $((price * 4)) USD
+$ echo "Item: $item costs $((price * 4)) USD"
+Item: fuji apple costs 12 USD
+$ echo $'Column1\tColumn2\nIt\'s easy'
+Column1 Column2
+It's easy
+$ report="fruits-$(date +%Y-%m-%d).txt"
+$ echo "Saving to $report"
+Saving to fruits-2026-12-29.txt
+$ diff -u <(sort list-a.txt) <(sort list-b.txt)
+--- /dev/fd/11  2026-12-29 18:40:00
++++ /dev/fd/12  2026-12-29 18:40:00
+@@ -1,3 +1,3 @@
+ alpha
+-beta
++beta-2
+ gamma
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Sets two shell variables. Notice: \textbf{no spaces around \texttt{=}}! (\texttt{price = 3} would try to run a command named \texttt{price}).
+  \item[3--4] Single quotes keep every character literal.
+  \item[5--6] Double quotes expand \texttt{\$item} and evaluate the integer arithmetic \texttt{\$((price * 4))}.
+  \item[7--9] \texttt{\$'...'} interprets \texttt{\textbackslash t} (tab), \texttt{\textbackslash n} (newline) and \texttt{\textbackslash'} (a single quote inside single quotes!).
+  \item[10--12] \texttt{\$(date +\%Y-\%m-\%d)} runs \texttt{date}, captures its \texttt{stdout}, strips the final newline, and plugs the result into the string.
+        Always prefer \texttt{\$(...)} over legacy backticks \texttt{`...`}: \texttt{\$(...)} nests cleanly and is much easier to read.
+  \item[13--20] \textbf{Process substitution} \texttt{<(...)}: \texttt{diff -u} compares two files, not two pipes. Instead of creating two temporary
+        sorted files and deleting them afterwards, \texttt{<(sort list-a.txt)} runs \texttt{sort} and hands \texttt{diff} a virtual file descriptor path
+        (such as \texttt{/dev/fd/11}). Lines starting with \texttt{-} are only in the first input; lines with \texttt{+} are only in the second.
+\end{itemize}
+
+\begin{macbox}[zsh vs bash: unquoted variables and \texttt{!}]
+\begin{itemize}
+  \item \textbf{Word splitting:} In bash, if \texttt{item="fuji apple"}, running \texttt{touch \$item} unquoted splits on the space and creates
+        \emph{two} files (\texttt{fuji} and \texttt{apple})! In zsh, unquoted \texttt{\$item} does \textbf{not} split on spaces by default, so it creates
+        one file named \texttt{fuji apple}. Even though zsh protects you interactively, \textbf{always double-quote variables} (\texttt{"\$item"}): the day
+        you write a \texttt{\#!/usr/bin/env bash} script (Chapter~\ref{ch:scripting}), unquoted variables will bite hard.
+  \item \textbf{Exclamation marks in double quotes:} In both zsh and bash (interactive mode), \texttt{echo "Hello!"} can trigger history expansion
+        (\texttt{!event}). Put \texttt{!} inside single quotes (\texttt{'Hello!'}) or escape it (\texttt{"Hello\textbackslash!"}).
+\end{itemize}
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Reading and writing the same file.] \texttt{grep apple fruits.txt > fruits.txt} wipes \texttt{fruits.txt} before \texttt{grep} reads a single byte.
+    \emph{Fix:} write to \texttt{fruits.tmp} and \texttt{mv fruits.tmp fruits.txt}.
+  \item[Wrong order in \texttt{2>\&1}.] \texttt{cmd 2>\&1 > out.log} still leaks errors to the screen.
+    \emph{Fix:} \texttt{cmd > out.log 2>\&1} (or \texttt{cmd \&> out.log} interactively).
+  \item[Spaces around \texttt{=} in variable assignment.] \texttt{name = "Alice"} runs \texttt{name} with arguments \texttt{=} and \texttt{Alice}.
+    \emph{Fix:} \texttt{name="Alice"}.
+  \item[Checking \texttt{\$?} one command too late.] Running \texttt{cmd}, then \texttt{echo "done"}, then \texttt{echo \$?} checks the exit code of \texttt{echo "done"}!
+    \emph{Fix:} save it immediately: \texttt{rc=\$?} right after \texttt{cmd}.
+  \item[Assuming \texttt{cmd \&\& a || b} is a full \texttt{if/else}.] If \texttt{cmd} succeeds \emph{and then \texttt{a} fails}, \texttt{b} will run too!
+    \emph{Fix:} safe for simple \texttt{echo} messages; for real logic where \texttt{a} might fail, use \texttt{if cmd; then a; else b; fi} (Chapter~\ref{ch:scripting}).
+  \item[Trailing spaces after \texttt{EOF} in a here-document.] If the closing line is \texttt{EOF } (with a space), the shell keeps reading until the end of the file.
+    \emph{Fix:} make sure \texttt{EOF} has no leading or trailing spaces.
+  \item[Useless use of \texttt{cat} (fine while thinking, cleaner without).] \texttt{cat server.log | grep ERROR} works, and building pipelines left-to-right is natural while exploring,
+    but \texttt{grep ERROR server.log} avoids spawning an extra process.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 4 exercises]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex
+$ cd ~/terminal-practice/ch04-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c4e1}{Separating output from errors}
+Set up:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch04-ex
+$ mkdir -p e1 && cd e1
+$ echo "ok-1" > first.txt
+$ echo "ok-2" > second.txt
+\end{lstlisting}
+Run \texttt{cat first.txt missing.txt second.txt} in four ways:
+(a) save valid content to \texttt{out.txt} while letting errors show on the terminal;
+(b) save valid content to \texttt{out.txt} and errors to \texttt{err.txt};
+(c) save both valid content and errors together into \texttt{combined.txt} using portable syntax;
+(d) print only valid content on the terminal, discarding errors completely.
+\end{exercise}
+
+\begin{exercise}{Easy}{c4e2}{Quoting quiz}
+In \texttt{\textasciitilde/terminal-practice/ch04-ex}, set \texttt{course="SE 101"} and \texttt{students=25}.
+Predict the exact output of each command before running it, then verify:
+\begin{lstlisting}
+echo 'Welcome to $course ($((students + 5)) seats)'
+echo "Welcome to $course ($((students + 5)) seats)"
+echo "Price is \$10 in \"$course\""
+echo $'Name\tCourse\nAlice\tSE 101'
+\end{lstlisting}
+\end{exercise}
+
+\begin{exercise}{Easy}{c4e3}{Here-documents for config generation}
+Inside \texttt{\textasciitilde/terminal-practice/ch04-ex/e3} (\texttt{mkdir -p ~/terminal-practice/ch04-ex/e3 \&\& cd ~/terminal-practice/ch04-ex/e3}),
+write two commands using here-documents:
+(a) create \texttt{build-info.txt} containing the current user (\texttt{\$USER}), today's ISO date from \texttt{date}, and the current directory;
+(b) create \texttt{template.txt} containing the literal unexpanded lines \texttt{USER\_VAR=\$USER} and \texttt{COST=\$100}.
+Verify both files with \texttt{cat}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c4e4}{T-junctions with tee}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e4 && cd ~/terminal-practice/ch04-ex/e4
+$ printf 'zeta\nalpha\nbeta\nalpha\ngamma\nbeta\n' > raw.txt
+\end{lstlisting}
+Write a \emph{single pipeline} that reads \texttt{raw.txt}, removes lines equal to \texttt{zeta}, saves that filtered (unsorted)
+output to \texttt{filtered.txt}, sorts the lines, removes duplicates (\texttt{uniq}), saves the sorted unique list to
+\texttt{clean.txt}, and finally prints only the line count on the terminal. Verify \texttt{filtered.txt} and \texttt{clean.txt}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c4e5}{Exit codes and safe chaining}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e5 && cd ~/terminal-practice/ch04-ex/e5
+$ printf 'PORT=8080\nDEBUG=false\n' > service.env
+\end{lstlisting}
+(a) Write a one-liner that silently checks whether \texttt{DEBUG=true} appears in \texttt{service.env} and prints
+\texttt{Debug mode ON} if so, or \texttt{Debug mode OFF} if not.
+(b) Run \texttt{grep TLS service.env | wc -l} and explain why \texttt{echo \$?} prints \texttt{0}; then show how to inspect both
+stages' exit codes in zsh and how to make the pipeline return a non-zero exit code when \texttt{grep} finds nothing.
+\end{exercise}
+
+\begin{exercise}{Medium}{c4e6}{Comparing command outputs without temp files}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e6/dir1 ~/terminal-practice/ch04-ex/e6/dir2
+$ cd ~/terminal-practice/ch04-ex/e6
+$ touch dir1/{a.py,b.py,c.py,shared.txt}
+$ touch dir2/{a.py,c.py,d.py,shared.txt}
+\end{lstlisting}
+Using process substitution \texttt{<(...)} and \texttt{diff -u}, compare the list of file names in \texttt{dir1} and \texttt{dir2}
+in one command without creating any temporary files. Then compare only the \texttt{*.py} file names (base names only; hint: \texttt{(cd dir1 \&\& ls *.py)}).
+\end{exercise}
+
+\begin{exercise}{Hard}{c4e7}{Preventing clobber disasters}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e7 && cd ~/terminal-practice/ch04-ex/e7
+$ printf '3\n1\n2\n' > important.txt
+\end{lstlisting}
+(a) Enable zsh's \texttt{NO\_CLOBBER} option in your current shell, confirm that \texttt{echo "oops" > important.txt} is blocked
+while \texttt{important.txt} keeps its three lines, and demonstrate how to intentionally force an overwrite of a test file
+\texttt{scratch.txt} without turning \texttt{NO\_CLOBBER} off.
+(b) Write a safe chained command that sorts \texttt{important.txt} and replaces \texttt{important.txt} with the sorted result
+\emph{only} if \texttt{sort} succeeds, leaving no extra files behind. Finally turn \texttt{NO\_CLOBBER} off again if you wish (\texttt{unsetopt NO\_CLOBBER}).
+\end{exercise}
+
+\begin{exercise}{Hard}{c4e8}{Real-world scenario: nightly test runner wrapper}
+Your team has a flaky command-line test tool. Simulate it inside \texttt{\textasciitilde/terminal-practice/ch04-ex/e8}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch04-ex/e8 && cd ~/terminal-practice/ch04-ex/e8
+$ cat > run-tests.sh <<'EOF'
+#!/bin/sh
+echo "PASS test_login"
+echo "WARN deprecated API used in auth.js" >&2
+echo "FAIL test_checkout: expected 200 got 500"
+echo "ERROR database pool exhausted" >&2
+exit 1
+EOF
+\end{lstlisting}
+Run the simulator with \texttt{sh run-tests.sh}. Build commands to:
+(a) run \texttt{sh run-tests.sh}, display all output (\texttt{stdout} \emph{and} \texttt{stderr}) live on the terminal while simultaneously saving a full transcript to \texttt{test-full.log}, and record the true exit code of \texttt{sh run-tests.sh} (not \texttt{tee}'s exit code!);
+(b) run \texttt{sh run-tests.sh} so that \texttt{stdout} goes to \texttt{results.log}, \texttt{stderr} goes to \texttt{warnings.log}, and if the command fails, append a line \texttt{FAILED AT <ISO-timestamp>} to \texttt{failures.log};
+(c) extract only the \texttt{FAIL} lines from \texttt{results.log} and copy them onto the macOS clipboard (or verify with \texttt{pbpaste} / \texttt{cat} if testing headlessly).
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Pipes, Redirection, Exit Codes and Quoting}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.40\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Syntax / command} & \textbf{What it does}\\
+\cheatgroup{Standard streams}
+0 (stdin), 1 (stdout), 2 (stderr) & Input, normal output, error output\\
+\cheatgroup{Output redirection}
+cmd > file \textrm{/} cmd >> file & Overwrite (truncates immediately!) / append stdout\\
+cmd 2> err.log \textrm{/} cmd 2>> err.log & Overwrite / append stderr\\
+cmd > all.log 2>\&1 & Both stdout and stderr to all.log (portable; order matters!)\\
+cmd \&> all.log & zsh/bash shorthand for \texttt{> all.log 2>\&1}\\
+cmd 2> /dev/null & Discard error messages\\
+setopt NO\_CLOBBER \textrm{/} cmd >| file & Block accidental \texttt{>} overwrites / force overwrite (zsh)\\
+\cheatgroup{Input redirection}
+cmd < file & Feed file into cmd's stdin\\
+cmd <<EOF ... EOF & Here-document with \texttt{\$var} and \texttt{\$(cmd)} expansion\\
+cmd <<'EOF' ... EOF & Literal here-document (no expansion)\\
+cmd <<< "text" & Here-string: feed one string + newline to stdin\\
+diff -u <(cmd1) <(cmd2) & Process substitution: pass command output as file path\\
+\cheatgroup{Pipes and clipboard}
+cmd1 | cmd2 & Pipe cmd1 stdout into cmd2 stdin\\
+cmd1 |\& cmd2 & Pipe both stdout and stderr into cmd2\\
+cmd1 | tee f.log | cmd2 & Save copy to \texttt{f.log} (-a appends) and pass stdout on\\
+cmd | pbcopy \textrm{/} pbpaste & Copy stdout to macOS clipboard / print clipboard\\
+\cheatgroup{Exit codes and chaining}
+echo \$? & Exit status of previous command (0 = success, 1--255 = error)\\
+echo \$pipestatus & Exit status of every stage in last pipeline (zsh)\\
+setopt PIPE\_FAIL & Pipeline fails if any stage fails (\texttt{set -o pipefail} in bash)\\
+cmd1 ; cmd2 & Run cmd1, then always run cmd2\\
+cmd1 \&\& cmd2 & Run cmd2 only if cmd1 succeeded (exit 0)\\
+cmd1 || cmd2 & Run cmd2 only if cmd1 failed (exit non-zero)\\
+true \textrm{/} false & Do nothing and exit 0 / exit 1\\
+\cheatgroup{Quoting and expansion}
+'literal \$x' & Single quotes: zero expansion\\
+"hello \$x \$(cmd)" & Double quotes: variables, \texttt{\$(cmd)}, \texttt{\$((math))}\\
+\$'a\textbackslash tb\textbackslash n' & ANSI-C quotes: \texttt{\textbackslash t}, \texttt{\textbackslash n}, \texttt{\textbackslash'}\\
+\$(command) \textrm{/} \$((a + b)) & Command substitution / integer arithmetic\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{Golden rules:} never read and \texttt{>} write the same file in one command; put \texttt{> file} before \texttt{2>\&1}; quote \texttt{"\$vars"} and regexes.
+\end{cheatsheet}

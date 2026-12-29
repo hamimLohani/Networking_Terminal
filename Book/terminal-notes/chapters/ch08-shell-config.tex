@@ -1,0 +1,446 @@
+%% ============================================================
+%% Chapter 8: Shell configuration (PATH, aliases, functions, .zshrc)
+%% ============================================================
+\chapter{Shell Configuration}
+\label{ch:config}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item distinguish local shell variables from exported environment variables (\cmd{export}, \cmd{printenv}, \cmd{unset});
+  \item inspect, extend and deduplicate your \texttt{PATH} safely in zsh, and recover immediately if \texttt{PATH} is broken;
+  \item explain zsh's startup file order on macOS (\texttt{.zshenv}, \texttt{.zprofile}, \texttt{.zshrc}) and why macOS terminal tabs are login shells;
+  \item decide cleanly between an \textbf{alias}, a \textbf{shell function} and a \textbf{script in \texttt{\textasciitilde/.local/bin}};
+  \item write a fast, well-structured \texttt{.zshrc} with history options, completions, prompt customisation and helper functions, and test it safely with \texttt{ZDOTDIR}.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{How zsh configures itself}
+
+Every time you open a Terminal tab, zsh starts with default settings and then executes a sequence of plain-text scripts in
+your home directory. Anything you could type interactively --- setting variables, adding folders to \texttt{PATH}, defining
+shortcuts or changing the prompt --- becomes permanent when you place it in the right startup file.
+
+\subsection*{Shell variables vs environment variables}
+
+\begin{description}
+  \item[Shell variable] (\texttt{greeting="hi"}) lives \emph{only} inside the current shell instance. Programs started by your
+    shell (\texttt{python3}, \texttt{git}, child scripts) cannot see it.
+  \item[Environment variable] (\texttt{export EDITOR="vim"}) is marked for inheritance: every child process your shell launches
+    receives a copy of it. Common standard environment variables include \texttt{HOME}, \texttt{USER}, \texttt{PATH},
+    \texttt{SHELL}, \texttt{EDITOR}, \texttt{PAGER} and \texttt{LANG}. (Notice that inheritance is one-way: a child process can
+    never modify its parent shell's environment!)
+\end{description}
+
+\subsection*{How zsh finds commands: \texttt{PATH}}
+
+When you type \texttt{git status} (a command name with no \texttt{/}), zsh checks reserved words, aliases, functions and builtins first; if none
+match, it searches each directory listed in the colon-separated \textbf{\texttt{PATH}} environment variable from left to right and runs the
+\textbf{first} executable file named \texttt{git} it finds:
+
+\begin{lstlisting}
+/Users/student/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+\end{lstlisting}
+
+Order is everything: because \texttt{/opt/homebrew/bin} sits to the left of \texttt{/usr/bin}, a Homebrew-installed \texttt{git} or
+\texttt{python3} shadows Apple's older copy in \texttt{/usr/bin} without deleting or modifying Apple's files.
+
+\subsection*{zsh startup files on macOS}
+
+zsh reads up to four user files in your home directory (after matching system files in \texttt{/etc/}), in this exact order:
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l p{0.28\linewidth} X@{}}
+\toprule
+\textbf{File} & \textbf{When zsh reads it} & \textbf{What belongs in it}\\
+\midrule
+\texttt{\textasciitilde/.zshenv} & \emph{Every} zsh invocation (even scripts) & Almost nothing (never print text here!)\\
+\texttt{\textasciitilde/.zprofile} & Login shells & Login-time \texttt{PATH} setup (e.g. Homebrew \texttt{shellenv})\\
+\texttt{\textasciitilde/.zshrc} & Interactive shells & Prompt, options, completions, aliases, functions, \texttt{EDITOR}\\
+\texttt{\textasciitilde/.zlogin} & Login shells, after \texttt{.zshrc} & Rarely needed\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{macbox}[macOS Terminal tabs are login shells!]
+On Linux desktops, you log in once to the graphical session (which runs \texttt{.zprofile} / \texttt{.bash\_profile}), and every terminal
+window opened afterwards is a \textbf{non-login interactive} shell (reading only \texttt{.zshrc} / \texttt{.bashrc}).
+On macOS, Terminal.app and iTerm2 launch \textbf{every new window and tab as both a login AND interactive shell}, so both
+\texttt{\textasciitilde/.zprofile} (plus Apple's \texttt{/etc/zprofile}, which runs \texttt{/usr/libexec/path\_helper}) \emph{and}
+\texttt{\textasciitilde/.zshrc} run on every new tab! Putting interactive settings and \texttt{PATH} additions in \texttt{\textasciitilde/.zshrc}
+(deduplicated with \texttt{typeset -U path}) guarantees they work both in macOS Terminal tabs and in non-login VS Code/tmux subshells.
+\end{macbox}
+
+\subsection*{Alias vs function vs script}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.24\linewidth} X X@{}}
+\toprule
+\textbf{Mechanism} & \textbf{Strengths} & \textbf{Limitations}\\
+\midrule
+\textbf{Alias} & One-liner default flags (\texttt{alias ll='ls -lhFG'}) & No \texttt{\$1} arguments in the middle; interactive shell only\\
+\textbf{Function} & Accepts \texttt{\$1}, \texttt{\$@}, loops; can \texttt{cd} or \texttt{export} in current shell & Interactive zsh only (invisible to editors, cron, \texttt{xargs})\\
+\textbf{Script in \texttt{\textasciitilde/.local/bin}} & Works everywhere (\texttt{xargs}, Git, editors, scripts); any language & Runs in a child process (cannot \texttt{cd} your current shell)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 8]
+To experiment freely without touching your real \texttt{\textasciitilde/.zshrc}, we use zsh's \texttt{ZDOTDIR} variable: any child
+\texttt{zsh} started with \texttt{ZDOTDIR=/some/folder} loads \texttt{/some/folder/.zshrc} instead of \texttt{\textasciitilde/.zshrc}!
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08/{bin,zdot}
+$ cd ~/terminal-practice/ch08
+$ cat > bin/greet-cli <<'EOF'
+#!/bin/sh
+echo "greet-cli running in mode: ${APP_MODE:-default}"
+EOF
+$ chmod u+x bin/greet-cli
+\end{lstlisting}
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Environment variables and \texttt{PATH}}
+
+\subsection{\texttt{export}, \texttt{printenv}, \texttt{env} and \texttt{unset}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+VAR="value"                       # shell variable (current shell only)
+export VAR="value"                # environment variable (inherited by child processes)
+VAR="value" command [args]        # set VAR temporarily for ONE command execution only
+printenv [VAR]                    # print all environment variables, or just VAR
+unset VAR                         # delete variable VAR
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+env -i cmd & Run \texttt{cmd} with a completely empty environment (useful for testing scripts cleanly).\\
+typeset -U path PATH & (zsh) Keep \texttt{PATH} and its linked array \texttt{path} automatically free of duplicate directories!\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: never overwrite \texttt{PATH} without \texttt{:\$PATH}, and use \texttt{\$HOME} inside quotes]
+Two classic typos break beginners' terminals:
+\begin{enumerate}
+  \item Writing \texttt{export PATH="\$HOME/.local/bin"} (forgetting \texttt{:\$PATH}) wipes out \texttt{/usr/bin} and \texttt{/bin}, so
+        \texttt{ls}, \texttt{cat} and \texttt{vim} suddenly say \texttt{command not found}! If that ever happens in a live tab, run
+        \texttt{export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"} (or simply open a fresh tab and fix \texttt{.zshrc} with \texttt{/usr/bin/nano \textasciitilde/.zshrc}).
+  \item Writing \texttt{export PATH="\textasciitilde/bin:\$PATH"}: inside double quotes, \textbf{\texttt{\textasciitilde} does not expand}! Always write \texttt{\$HOME/bin}.
+\end{enumerate}
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ APP_MODE="local-only"
+$ ./bin/greet-cli
+greet-cli running in mode: default
+$ APP_MODE="one-shot" ./bin/greet-cli
+greet-cli running in mode: one-shot
+$ export APP_MODE="exported"
+$ printenv APP_MODE
+exported
+$ ./bin/greet-cli
+greet-cli running in mode: exported
+$ unset APP_MODE
+$ (
+    typeset -U path PATH
+    path=("$PWD/bin" $path)
+    which greet-cli
+    greet-cli
+  )
+/Users/student/terminal-practice/ch08/bin/greet-cli
+greet-cli running in mode: default
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] \texttt{APP\_MODE} is not exported, so the child process \texttt{./bin/greet-cli} sees nothing and falls back to \texttt{default}.
+  \item[4--5] Prefixing \texttt{VAR="val"} directly before a command exports \texttt{VAR} \emph{only} for that single command, leaving your shell clean afterwards.
+  \item[6--11] \texttt{export} promotes \texttt{APP\_MODE} into the environment (\texttt{printenv} confirms it), so \texttt{./bin/greet-cli} reads it; \texttt{unset} removes it.
+  \item[12--19] Runs inside a subshell \texttt{( ... )} so your outer \texttt{PATH} stays untouched. In zsh, \texttt{path} (lowercase) is an array automatically
+        synchronised with \texttt{PATH} (uppercase)! \texttt{typeset -U path PATH} removes duplicates, and \texttt{path=("\$PWD/bin" \$path)} prepends \texttt{bin} cleanly so \texttt{greet-cli} runs by name without \texttt{./bin/}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Aliases and shell functions}
+
+\subsection{\texttt{alias} and \texttt{unalias}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+alias                             # list all currently defined aliases
+alias name='command -flags'       # define or update an alias
+unalias name                      # remove an alias
+\name  or  command name           # bypass an alias once and run the real command
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ alias ll='ls -lhFG'
+$ ll
+total 0
+drwxr-xr-x  3 student  staff    96B Dec 29 19:25 bin/
+drwxr-xr-x  2 student  staff    64B Dec 29 19:25 zdot/
+$ alias ls='ls -FG'
+$ ls
+bin/  zdot/
+$ \ls
+bin   zdot
+$ unalias ll ls
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--5] Defines \texttt{ll} for long, human-readable, type-marked (\texttt{-F}), coloured (\texttt{-G}) listings. Notice \textbf{no spaces around \texttt{=}} and single quotes around the expansion.
+  \item[6--8] It is safe for an alias to wrap the same command name (\texttt{ls='ls -FG'}); zsh prevents infinite recursion automatically.
+  \item[9--10] Prefixing a backslash (\texttt{\textbackslash ls}) or writing \texttt{command ls} skips alias lookup for that single call --- vital when you have \texttt{alias cp='cp -i'} and deliberately want raw \texttt{cp} once.
+  \item[11] Removes both temporary aliases.
+\end{itemize}
+
+\subsection{Shell functions}
+
+Whenever you need positional arguments (\texttt{\$1}, \texttt{\$2}, \texttt{"\$@"}), conditionals, or multiple steps, write a \textbf{function}.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+func_name() {
+    local var="$1"
+    ...
+}
+\end{lstlisting}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ mkcd() {
+    mkdir -p -- "$1" && cd -- "$1"
+  }
+$ mkcd demo-project/src
+$ pwd
+/Users/student/terminal-practice/ch08/demo-project/src
+$ cd ~/terminal-practice/ch08
+$ extract_col() {
+    local col="${1:?usage: extract_col COL FILE}"
+    local file="${2:?usage: extract_col COL FILE}"
+    awk -F, -v c="$col" '{ print $c }' "$file"
+  }
+$ printf 'a,b,c\n10,20,30\n' > sample.csv
+$ extract_col 2 sample.csv
+b
+20
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] \texttt{mkcd} creates a nested directory and immediately enters it. Notice why \texttt{mkcd} \emph{must} be a shell function (not a script in \texttt{\textasciitilde/bin}): a script runs in a child process whose \texttt{cd} vanishes the moment the script exits, whereas a function runs inside your current zsh! \texttt{--} protects against folder names starting with \texttt{-}, and \texttt{\&\&} prevents \texttt{cd} if \texttt{mkdir} failed.
+  \item[8--16] \texttt{local} keeps \texttt{col} and \texttt{file} private so they do not pollute your interactive shell variables; \texttt{\$\{1:?message\}} aborts cleanly with a helpful usage message if an argument is omitted.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Putting it together: a clean, fast \texttt{.zshrc} and \texttt{source}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+source ~/.zshrc                   # re-read ~/.zshrc into the current shell (also: . ~/.zshrc)
+exec zsh                          # replace current shell with a fresh zsh process
+ZDOTDIR=/path/to/dir zsh          # test a candidate .zshrc in isolation
+time zsh -i -c exit               # benchmark interactive startup time (aim for < 0.15s)
+\end{lstlisting}
+
+\cmdpart{Worked example: building and testing a sandboxed \texttt{.zshrc}}
+\begin{lstlisting}[style=script]
+# Save as ~/terminal-practice/ch08/zdot/.zshrc
+# 1. PATH (deduplicated)
+typeset -U path PATH
+path=("$HOME/.local/bin" "/opt/homebrew/bin" $path)
+
+# 2. Default tools
+export EDITOR="vim"
+export LESS="-R -i"
+
+# 3. History: large, shared, deduplicated, space-prefixed commands stay private
+HISTFILE="${ZDOTDIR:-$HOME}/.zsh_history"
+HISTSIZE=20000
+SAVEHIST=20000
+setopt APPEND_HISTORY SHARE_HISTORY
+setopt HIST_IGNORE_DUPS HIST_IGNORE_SPACE
+
+# 4. Ergonomics & completions
+setopt AUTO_CD INTERACTIVE_COMMENTS
+autoload -Uz compinit && compinit
+
+# 5. Prompt: cyan user, blue short path, % (or # for root)
+PROMPT='%F{cyan}%n%f:%F{blue}%2~%f %# '
+
+# 6. Everyday aliases & functions
+alias ll='ls -lhFG'
+alias la='ls -lAFG'
+alias grep='grep --color=auto'
+
+mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
+portwho() { lsof -i :"$1"; }
+\end{lstlisting}
+
+Test this configuration safely inside \texttt{ch08} without touching \texttt{\textasciitilde/.zshrc}:
+\begin{lstlisting}[style=numbered]
+$ cat > zdot/.zshrc <<'EOF'
+typeset -U path PATH
+path=("$HOME/terminal-practice/ch08/bin" $path)
+export EDITOR="vim"
+PROMPT='[sandbox %1~] %# '
+alias ll='ls -lhFG'
+mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
+EOF
+$ ZDOTDIR="$PWD/zdot" zsh -i -c 'echo "EDITOR=$EDITOR"; which greet-cli'
+EDITOR=vim
+/Users/student/terminal-practice/ch08/bin/greet-cli
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 2--4] Deduplicates \texttt{PATH} and prepends user and Apple silicon Homebrew binaries. Even if you run \texttt{source \textasciitilde/.zshrc} five times, \texttt{typeset -U} prevents \texttt{PATH} from growing five duplicate copies!
+  \item[Script 10--15] Increases zsh's tiny default history size to 20,000 lines, shares history across open tabs, skips consecutive duplicates, and enables \texttt{HIST\_IGNORE\_SPACE}: any command you type with a \textbf{leading space} will not be saved to disk (great when passing an occasional token!).
+  \item[Script 17--19] \texttt{AUTO\_CD} lets you type \texttt{..} or \texttt{src} to enter directories without typing \texttt{cd}; \texttt{INTERACTIVE\_COMMENTS} lets \texttt{\# comments} work when pasted interactively; \texttt{compinit} activates rich tab completions for Git, \texttt{ssh}, flags and more.
+  \item[Script 22] zsh prompt escapes: \texttt{\%F\{cyan\}...\%f} sets foreground colour, \texttt{\%n} username, \texttt{\%2\textasciitilde} last two path components (with \texttt{\textasciitilde} for home), \texttt{\%\#} prints \texttt{\%} normally and \texttt{\#} as root.
+  \item[Script 24--30] Defines everyday aliases (\texttt{ll}, \texttt{la}, coloured \texttt{grep}) and argument-taking helper functions (\texttt{mkcd}, \texttt{portwho}).
+  \item[Session 1--11] Writes a minimal sandbox \texttt{zdot/.zshrc} and launches an isolated interactive \texttt{zsh} reading it via \texttt{ZDOTDIR}, confirming \texttt{EDITOR} and \texttt{PATH} work cleanly while leaving your real home directory untouched.
+\end{itemize}
+
+\begin{notebox}[Note: \texttt{source \textasciitilde/.zshrc} vs \texttt{exec zsh}]
+\texttt{source \textasciitilde/.zshrc} runs the file on top of your existing shell memory --- so if you \emph{deleted} an alias or function from \texttt{.zshrc},
+the old definition remains active in memory until you \texttt{unalias} it or run \texttt{exec zsh} (which replaces the shell cleanly in place).
+\end{notebox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Using \texttt{\textasciitilde} inside double quotes.] \texttt{export PATH="\textasciitilde/bin:\$PATH"} adds a literal folder named \texttt{\textasciitilde} instead of \texttt{/Users/student/bin}.
+    \emph{Fix:} write \texttt{"\$HOME/bin:\$PATH"} (or unquoted \texttt{\textasciitilde/bin} outside quotes, though \texttt{"\$HOME"} handles spaces in usernames too).
+  \item[Writing an alias that tries to use \texttt{\$1}.] \texttt{alias port='lsof -i :\$1'} expands \texttt{\$1} to empty when defined, and \texttt{port 8080} turns into broken \texttt{lsof -i : 8080}!
+    \emph{Fix:} any shortcut taking arguments belongs in a shell function: \texttt{port() \{ lsof -i :"\$1"; \}}.
+  \item[Printing text in \texttt{\textasciitilde/.zshenv}.] An \texttt{echo "Welcome!"} in \texttt{.zshenv} corrupts non-interactive protocols like \texttt{scp}, \texttt{rsync} and Git-over-SSH.
+    \emph{Fix:} print output only in interactive guards (\texttt{[[ -o interactive ]]}) or keep all UI in \texttt{\textasciitilde/.zshrc}.
+  \item[Putting \texttt{.} (current directory) on \texttt{PATH}.] If \texttt{.} is first on \texttt{PATH} and you \texttt{cd} into an untrusted repo containing a malicious script named \texttt{ls}, typing \texttt{ls} executes the attacker's script!
+    \emph{Fix:} never put \texttt{.} on \texttt{PATH}; run local scripts explicitly as \texttt{./script.sh}.
+  \item[Bloated \texttt{.zshrc} taking 2 seconds to open a tab.] Synchronous version managers (like \texttt{nvm} or \texttt{conda init}) slow down every new tab.
+    \emph{Fix:} measure with \texttt{time zsh -i -c exit}; prefer fast managers (\texttt{fnm}, \texttt{mise}, \texttt{uv}) or lazy-loading.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 8 exercises]
+Every exercise runs inside \texttt{\textasciitilde/terminal-practice/ch08-ex} using subshells and \texttt{ZDOTDIR}, so your real \texttt{\textasciitilde/.zshrc} is never altered.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex
+$ cd ~/terminal-practice/ch08-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c8e1}{Local vs exported variables}
+In \texttt{\textasciitilde/terminal-practice/ch08-ex}:
+(a) set a local shell variable \texttt{COURSE="CS204"} and prove with \texttt{zsh -c 'echo "child sees: \$COURSE"'} that a child shell cannot see it;
+(b) run that same child \texttt{zsh -c ...} passing \texttt{COURSE="one-time"} for \emph{only} that single command without exporting \texttt{COURSE} in your parent shell, and verify \texttt{printenv COURSE} is still empty;
+(c) export \texttt{COURSE}, confirm the child sees it, and finally remove \texttt{COURSE} with \texttt{unset}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c8e2}{Inspecting and deduplicating PATH}
+In \texttt{\textasciitilde/terminal-practice/ch08-ex}:
+(a) print every directory on your current \texttt{PATH}, one directory per line, using zsh's \texttt{\$path} array and \texttt{printf};
+(b) inside a subshell \texttt{( ... )}, demonstrate what goes wrong if you accidentally run \texttt{PATH="/tmp"} and try to run \texttt{ls}, then recover \texttt{PATH} inside that same subshell and run \texttt{ls} successfully;
+(c) inside a subshell, prepend \texttt{\$HOME/terminal-practice/ch08-ex/mybin} twice to \texttt{path} with \texttt{typeset -U path PATH} active and verify it appears only once.
+\end{exercise}
+
+\begin{exercise}{Easy}{c8e3}{Aliases and bypassing them}
+Inside a subshell or temporary \texttt{ZDOTDIR} in \texttt{\textasciitilde/terminal-practice/ch08-ex/e3} (\texttt{mkdir -p e3 \&\& cd e3}):
+(a) define \texttt{alias cp='cp -iv'} and \texttt{alias mv='mv -iv'};
+(b) create \texttt{a.txt} and \texttt{b.txt}, test \texttt{cp a.txt b.txt} to see the interactive prompt (answer \texttt{n}), and then copy \texttt{a.txt} over \texttt{b.txt} \emph{bypassing} the alias for one single command;
+(c) inspect what \texttt{type cp} prints, then remove both aliases with \texttt{unalias}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c8e4}{Why an alias fails where a function succeeds}
+In \texttt{\textasciitilde/terminal-practice/ch08-ex/e4} (\texttt{mkdir -p e4 \&\& cd e4}):
+(a) explain why \texttt{alias findname='find . -iname "*\$1*"'} does \textbf{not} work when called as \texttt{findname readme};
+(b) replace it with a shell function \texttt{findname} that requires one argument (printing a clear usage error if omitted) and searches \texttt{.} case-insensitively for files whose name contains that text;
+(c) test \texttt{findname} on sample files \texttt{README.md}, \texttt{my-readme.txt} and \texttt{other.py}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c8e5}{Three developer workflow functions}
+Inside \texttt{\textasciitilde/terminal-practice/ch08-ex/e5/functions.zsh} (\texttt{mkdir -p e5 \&\& cd e5}), write and \texttt{source} a file defining three reusable zsh functions:
+(a) \texttt{bak FILE} --- copies \texttt{FILE} to \texttt{FILE.YYYYMMDD-HHMMSS.bak} (preserving attributes with \texttt{cp -p});
+(b) \texttt{up N} --- moves up \texttt{N} parent directories (defaulting to \texttt{1} if \texttt{N} is omitted, e.g. \texttt{up 3} does \texttt{cd ../../..});
+(c) \texttt{serve [PORT]} --- serves the current directory over HTTP on \texttt{127.0.0.1} using \texttt{python3 -m http.server --bind 127.0.0.1 "\$\{1:-8000\}"}.
+Test \texttt{bak} and \texttt{up} inside nested practice folders!
+\end{exercise}
+
+\begin{exercise}{Medium}{c8e6}{Personal CLI tool on PATH vs shell function}
+In \texttt{\textasciitilde/terminal-practice/ch08-ex/e6} (\texttt{mkdir -p e6/bin e6/notes \&\& cd e6}):
+(a) explain why a tool you want to invoke from \texttt{find ... -exec} or \texttt{xargs} \emph{cannot} be a zsh function and must be an executable script on \texttt{PATH};
+(b) write an executable script \texttt{e6/bin/line-header} (\texttt{\#!/bin/sh}) that prints \texttt{=== <filename> (<line-count> lines) ===} followed by the first 3 lines of each file passed to it;
+(c) inside a subshell that prepends \texttt{\$PWD/bin} to \texttt{path}, create two sample files in \texttt{notes/} and run \texttt{find notes -type f -print0 | xargs -0 -n 1 line-header}.
+\end{exercise}
+
+\begin{exercise}{Hard}{c8e7}{Shadowing and PATH diagnostics}
+Set up two competing executables with the same name in \texttt{\textasciitilde/terminal-practice/ch08-ex/e7}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch08-ex/e7/{early-bin,late-bin}
+$ cd ~/terminal-practice/ch08-ex/e7
+$ printf '#!/bin/sh\necho "v2.0 from early-bin"\n' > early-bin/mytool
+$ printf '#!/bin/sh\necho "v1.0 from late-bin"\n' > late-bin/mytool
+$ chmod u+x early-bin/mytool late-bin/mytool
+\end{lstlisting}
+Inside a subshell \texttt{( ... )}:
+(a) add \texttt{\$PWD/early-bin} before \texttt{\$PWD/late-bin} on \texttt{path}, plus define \texttt{alias mytool='mytool --flag'}. Run \texttt{type -a mytool} and \texttt{which -a mytool}, explaining the complete priority hierarchy zsh uses;
+(b) show how to execute specifically the \emph{first} binary on \texttt{PATH} ignoring the alias, and how to find every binary on \texttt{PATH} when debugging ``wrong Python/Node version'' issues on macOS.
+\end{exercise}
+
+\begin{exercise}{Hard}{c8e8}{Real-world scenario: portable sandboxed dotfiles \& startup benchmark}
+Build and validate a complete, modular zsh configuration inside \texttt{\textasciitilde/terminal-practice/\allowbreak ch08-ex/\allowbreak e8/dotfiles} (\texttt{mkdir -p e8/dotfiles \&\& cd e8/dotfiles}):
+(a) split configuration cleanly into \texttt{.zshrc} (core \texttt{PATH} deduplication, history with \texttt{HIST\_IGNORE\_SPACE}, \texttt{PROMPT}, \texttt{compinit}), \texttt{aliases.zsh}, and \texttt{functions.zsh}, having \texttt{.zshrc} load the two helper files via \texttt{\$\{ZDOTDIR:-\$HOME\}/aliases.zsh} only if they exist (\texttt{[[ -f ... ]] \&\& source ...});
+(b) test it completely isolated from your real home folder using \texttt{ZDOTDIR="\$PWD" zsh -i -c ...} to verify aliases, functions, and \texttt{HISTFILE} path;
+(c) benchmark startup latency with \texttt{/usr/bin/time zsh -i -c exit} under \texttt{ZDOTDIR="\$PWD"} and verify it finishes well under 0.15 seconds.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Shell Configuration}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command / setting} & \textbf{What it does}\\
+\cheatgroup{Variables and environment}
+VAR="val" \textrm{/} export VAR="val" & Local shell variable / exported to child processes\\
+VAR="val" cmd & Export \texttt{VAR} temporarily for \emph{one} command call\\
+printenv [VAR] \textrm{/} unset VAR & Inspect environment variable(s) / delete variable\\
+\cheatgroup{PATH management (zsh)}
+printf '\%s\textbackslash n' \$path & Print \texttt{PATH} entries cleanly, one per line\\
+typeset -U path PATH & Auto-remove duplicate directories from \texttt{PATH} (zsh)\\
+path=("\$HOME/.local/bin" \$path) & Prepend folder safely (never use \texttt{"\textasciitilde/..."} inside double quotes!)\\
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin" & Emergency recovery if \texttt{PATH} was overwritten\\
+\cheatgroup{zsh startup files on macOS}
+\textasciitilde/.zshenv & Every zsh run (keep empty/tiny; never print output!)\\
+\textasciitilde/.zprofile & Login shells (macOS Terminal opens every tab as a login shell)\\
+\textasciitilde/.zshrc & Interactive shells: prompt, options, completions, aliases, functions\\
+source \textasciitilde/.zshrc \textrm{/} exec zsh & Reload \texttt{.zshrc} in place / replace shell with clean zsh\\
+ZDOTDIR=/dir zsh & Launch zsh using \texttt{/dir/.zshrc} instead of \texttt{\textasciitilde/.zshrc}\\
+time zsh -i -c exit & Measure interactive shell startup speed\\
+\cheatgroup{Aliases and functions}
+alias ll='ls -lhFG' \textrm{/} unalias ll & Create shortcut / remove shortcut\\
+\textbackslash ls \textrm{or} command ls & Bypass an \texttt{ls} alias for a single call\\
+mkcd() \{ mkdir -p -- "\$1" \&\& cd -- "\$1"; \} & Function taking arguments and changing current shell state\\
+\cheatgroup{Recommended .zshrc essentials}
+setopt SHARE\_HISTORY HIST\_IGNORE\_DUPS & Share history across tabs, skip consecutive duplicates\\
+setopt HIST\_IGNORE\_SPACE & Commands starting with a space are not saved to history\\
+setopt AUTO\_CD INTERACTIVE\_COMMENTS & Type dir name to \texttt{cd}; allow \texttt{\#} comments interactively\\
+autoload -Uz compinit \&\& compinit & Enable rich zsh tab completion\\
+PROMPT='\%F\{cyan\}\%n\%f:\%F\{blue\}\%2\textasciitilde\%f \%\# ' & Coloured prompt: \texttt{user:short/path \%}\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{Rule of thumb:} simple default flags $\rightarrow$ \textbf{alias}; needs \texttt{\$1} or \texttt{cd}/\texttt{export} $\rightarrow$ \textbf{function}; needed by scripts/\texttt{xargs}/editors $\rightarrow$ \textbf{executable in \texttt{\textasciitilde/.local/bin}}.
+\end{cheatsheet}

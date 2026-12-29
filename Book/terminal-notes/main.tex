@@ -1,0 +1,327 @@
+%% ============================================================
+%% From Beginner to Terminal Pro -- Study Notes for macOS + zsh
+%% Compile with pdfLaTeX (Overleaf: Menu -> Compiler -> pdfLaTeX).
+%% Run pdfLaTeX three times (or use latexmk / Overleaf, which runs
+%% all needed passes automatically) to resolve the TOC and links.
+%% ============================================================
+\documentclass[11pt,a4paper]{report}
+
+%% ---------- Encoding and fonts ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+%% Typewriter text must show -- and >> literally, not as dashes/guillemets.
+\DisableLigatures{encoding = T1, family = tt*}
+
+%% ---------- Required packages ----------
+\usepackage[a4paper,margin=2.4cm,headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{booktabs}
+
+%% ---------- Helpful extras (all standard on Overleaf) ----------
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{amssymb}
+
+%% hyperref should be loaded last
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!50!black,
+  pdftitle={From Beginner to Terminal Pro},
+  pdfauthor={Study Notes},
+  bookmarksnumbered=true
+}
+
+%% ---------- Colours ----------
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{codeframe}{HTML}{C9D1D9}
+\definecolor{codecomment}{HTML}{6A737D}
+\definecolor{codekeyword}{HTML}{0550AE}
+\definecolor{codestring}{HTML}{116329}
+\definecolor{tipcolor}{HTML}{2E7D32}
+\definecolor{warncolor}{HTML}{C62828}
+\definecolor{notecolor}{HTML}{1565C0}
+\definecolor{maccolor}{HTML}{6A1B9A}
+\definecolor{checkcolor}{HTML}{E65100}
+\definecolor{goalcolor}{HTML}{00695C}
+\definecolor{Easycolor}{HTML}{2E7D32}
+\definecolor{Mediumcolor}{HTML}{EF6C00}
+\definecolor{Hardcolor}{HTML}{B71C1C}
+
+%% ---------- Listings ----------
+%% All listings contain plain ASCII only.
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  framesep=4pt,
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  breaklines=true,
+  breakatwhitespace=false,
+  postbreak=\mbox{\textcolor{codecomment}{$\hookrightarrow$}\space},
+  columns=fullflexible,
+  keepspaces=true,
+  upquote=true,
+  showstringspaces=false,
+  tabsize=4,
+  aboveskip=8pt,
+  belowskip=8pt,
+  extendedchars=false
+}
+%% Interactive terminal sessions: commands (with a "$ " prompt) and output.
+\lstdefinestyle{terminal}{
+  style=base
+}
+%% Shell scripts and configuration files: numbered, highlighted.
+\lstdefinestyle{script}{
+  style=base,
+  language=bash,
+  numbers=left,
+  numberstyle=\tiny\color{codecomment},
+  numbersep=8pt,
+  xleftmargin=20pt,
+  keywordstyle=\color{codekeyword}\bfseries,
+  commentstyle=\color{codecomment}\itshape,
+  stringstyle=\color{codestring},
+  morekeywords={local,set,trap,readonly,declare,shift,getopts,source,alias,export,typeset,setopt,autoload,bindkey}
+}
+%% Numbered terminal listing (for line-by-line explanations of longer sessions).
+\lstdefinestyle{numbered}{
+  style=base,
+  numbers=left,
+  numberstyle=\tiny\color{codecomment},
+  numbersep=8pt,
+  xleftmargin=20pt
+}
+\lstset{style=terminal}
+
+%% ---------- Boxes ----------
+\tcbset{
+  notesbox/.style={
+    enhanced, breakable,
+    boxrule=0.6pt, arc=2pt,
+    left=6pt, right=6pt, top=4pt, bottom=4pt,
+    fonttitle=\bfseries\small,
+    before skip=10pt, after skip=10pt
+  }
+}
+\newtcolorbox{tipbox}[1][Tip]{notesbox,
+  colback=tipcolor!5, colframe=tipcolor, title={#1}}
+\newtcolorbox{warningbox}[1][Warning: destructive command ahead]{notesbox,
+  colback=warncolor!5, colframe=warncolor, title={\large$\triangle$\ #1}}
+\newtcolorbox{notebox}[1][Note]{notesbox,
+  colback=notecolor!5, colframe=notecolor, title={#1}}
+\newtcolorbox{macbox}[1][macOS (BSD) vs GNU/Linux]{notesbox,
+  colback=maccolor!5, colframe=maccolor, title={#1}}
+\newtcolorbox{checkbox}[1][Verify on your Mac]{notesbox,
+  colback=checkcolor!6, colframe=checkcolor, title={#1}}
+\newtcolorbox{goalsbox}{notesbox,
+  colback=goalcolor!5, colframe=goalcolor, title={Learning Goals}}
+\newtcolorbox{setupbox}[1][Practice setup]{notesbox,
+  colback=black!3, colframe=black!60, title={#1}}
+
+%% ---------- Command reference helpers ----------
+\newcommand{\cmdpart}[1]{\par\medskip\noindent\textbf{\textsf{#1}}\par\nopagebreak\smallskip}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\key}[1]{\fbox{\footnotesize\textsf{#1}}}
+\newenvironment{optiontable}{%
+  \par\noindent\small
+  \tabularx{\linewidth}{@{}>{\ttfamily}l X@{}}
+  \toprule
+  \normalfont\textbf{Option} & \textbf{Meaning}\\
+  \midrule
+}{%
+  \bottomrule
+  \endtabularx\par\medskip
+}
+
+%% ---------- Exercises and solutions ----------
+\newcounter{exercise}[chapter]
+\renewcommand{\theexercise}{\thechapter.\arabic{exercise}}
+%% \begin{exercise}{Level}{label}{Short title}
+%% Level must be exactly Easy, Medium or Hard.
+\newenvironment{exercise}[3]{%
+  \par\bigskip\noindent
+  \refstepcounter{exercise}\label{ex:#2}%
+  \colorbox{#1color}{\textcolor{white}{\sffamily\bfseries\small\,#1\,}}\enspace
+  \textbf{Exercise \theexercise: #3}\hfill
+  {\footnotesize\hyperref[sol:#2]{$\rightarrow$ Solution, p.~\pageref*{sol:#2}}}\par
+  \nopagebreak\smallskip
+}{\par}
+%% \solution{label}{Short title}
+\newcommand{\solution}[2]{%
+  \subsection*{Solution \ref{ex:#1}: #2}\label{sol:#1}%
+  \noindent{\footnotesize\hyperref[ex:#1]{$\leftarrow$ Back to the exercise, p.~\pageref*{ex:#1}}}\par\smallskip
+}
+
+%% ---------- Cheat sheet ----------
+\newenvironment{cheatsheet}[1]{%
+  \clearpage
+  \section{Cheat Sheet: #1}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.12}
+}{%
+  \clearpage
+}
+\newcommand{\cheatgroup}[1]{\midrule\multicolumn{2}{@{}l}{\normalfont\bfseries\color{notecolor}#1}\\\addlinespace[1pt]}
+
+%% ---------- Layout ----------
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\emergencystretch=3em
+\setlist{itemsep=2pt, topsep=4pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small From Beginner to Terminal Pro}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{2}
+
+%% ============================================================
+\begin{document}
+
+%% ---------- Title page ----------
+\pagenumbering{gobble}
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\color{notecolor}\rule{\linewidth}{1.5pt}}\par\vspace{0.6cm}
+  {\Huge\bfseries From Beginner to\\[0.3cm] Terminal Pro\par}
+  \vspace{0.5cm}
+  {\Large Study Notes on the Unix Command Line\\ for macOS and zsh\par}
+  \vspace{0.6cm}
+  {\color{notecolor}\rule{\linewidth}{1.5pt}}\par
+  \vspace{1.5cm}
+\begin{lstlisting}[style=terminal,xleftmargin=2cm,xrightmargin=2cm]
+$ whoami
+Md. Inzamamul Lohani, IIT, University of Dhaka
+$ echo "Let's learn the terminal."
+Let's learn the terminal.
+$ cd ~/terminal-practice && ls
+ch01  ch02  ch03  ...  ch12
+\end{lstlisting}
+  \vfill
+  {\large For software engineering students\par}
+  \vspace{0.3cm}
+  {\normalsize Twelve chapters $\cdot$ Exercises at three levels $\cdot$ Full solutions\par}
+  \vspace{0.3cm}
+  {\small Written for macOS with zsh; BSD vs GNU/Linux differences highlighted\par}
+  \vspace{1cm}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+
+%% ---------- How to use these notes ----------
+\chapter*{How to Use These Notes}
+\addcontentsline{toc}{chapter}{How to Use These Notes}
+\markboth{How to Use These Notes}{}
+
+These notes take you from opening the Terminal for the first time to writing
+robust scripts and working comfortably with Git, remote servers and modern
+command-line tools. Each chapter follows the same structure:
+
+\begin{enumerate}
+  \item \textbf{Learning goals} --- what you will be able to do at the end.
+  \item \textbf{Concepts} explained in plain language.
+  \item \textbf{Command reference} --- for each command: syntax, key options,
+        a worked example with sample output, and a line-by-line explanation.
+  \item \textbf{Common mistakes} and how to fix them.
+  \item \textbf{Exercises} at three levels (easy, medium, hard), always including
+        one real-world scenario. Solutions with explanations are in
+        Appendix~\ref{app:solutions}.
+  \item A one-page \textbf{cheat sheet} you can print.
+\end{enumerate}
+
+\section*{Conventions}
+
+\begin{itemize}
+  \item Lines starting with \texttt{\$ } in a listing are commands that you type
+        (do not type the \texttt{\$} itself). Lines without it are output.
+        A line starting with \texttt{\%} is a zsh prompt shown on purpose.
+  \item Text after \texttt{\#} on a command line is a comment; the shell ignores it.
+  \item Sample output is realistic but will differ on your machine: names,
+        sizes, dates and process IDs will not match exactly.
+  \item \texttt{<file>} or \texttt{FILE} in a syntax line means ``replace with your own value''.
+        Square brackets \texttt{[ ]} mean ``optional''; \texttt{...} means ``one or more''.
+\end{itemize}
+
+\section*{The practice folder}
+
+Everything you try should happen inside one folder that contains nothing you care about:
+
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice
+$ cd ~/terminal-practice
+\end{lstlisting}
+
+Every chapter starts with a \emph{practice setup} box that creates a fresh
+sub-folder (for example \texttt{\textasciitilde/terminal-practice/ch03}) and the sample files
+used by the worked examples. Every exercise also includes the commands that
+create the files it needs. When you are done with the whole book you can delete
+the folder in one go (see the warning in Chapter~\ref{ch:files} before you do).
+
+\section*{Boxes used in these notes}
+
+\begin{tipbox}
+Tips: shortcuts, good habits and professional workflows.
+\end{tipbox}
+
+\begin{warningbox}
+Warnings appear immediately \emph{before} any command that can delete,
+overwrite or otherwise damage data. Read them before you press Return.
+\end{warningbox}
+
+\begin{macbox}
+macOS ships BSD versions of many classic tools (\texttt{sed}, \texttt{find},
+\texttt{grep}, \texttt{date}, \texttt{stat}, \ldots). Tutorials written for Linux
+assume the GNU versions. These boxes highlight the differences.
+\end{macbox}
+
+\begin{checkbox}
+Marks a command or option whose behaviour depends on your macOS version or on
+something I cannot be sure about. Test it in your practice folder first and
+check \texttt{man <command>} on your own machine.
+\end{checkbox}
+
+\begin{notebox}
+Background information and extra detail.
+\end{notebox}
+
+\clearpage
+\pagenumbering{arabic}
+
+%% ---------- Chapters ----------
+\input{chapters/ch01-basics}
+\input{chapters/ch02-files}
+\input{chapters/ch03-viewing-searching}
+\input{chapters/ch04-pipes-redirection}
+\input{chapters/ch05-text-processing}
+\input{chapters/ch06-permissions-processes}
+\input{chapters/ch07-networking}
+\input{chapters/ch08-shell-config}
+\input{chapters/ch09-scripting}
+\input{chapters/ch10-productivity}
+\input{chapters/ch11-git}
+\input{chapters/ch12-capstone}
+
+%% ---------- Appendix ----------
+\appendix
+\input{chapters/appendix-solutions}
+
+\end{document}

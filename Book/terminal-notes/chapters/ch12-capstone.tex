@@ -1,0 +1,454 @@
+%% ============================================================
+%% Chapter 12: Capstone projects
+%% ============================================================
+\chapter{Capstone Projects}
+\label{ch:capstone}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item design idempotent, Unix-style automation that separates human logs (\texttt{stderr}) from structured data (\texttt{stdout});
+  \item package and verify cross-platform release archives on macOS with \cmd{tar} (\texttt{COPYFILE\_DISABLE=1}) and \cmd{shasum};
+  \item switch live directory symlinks atomically on macOS (\texttt{ln -sfh}) versus Linux (\texttt{ln -sfn});
+  \item build and trace three complete end-to-end systems combining Chapters 1--11:
+    \begin{enumerate}
+      \item a \textbf{Log Analytics \& SLA Alert Engine} (\texttt{awk}, \texttt{sort}, \texttt{jq}, \texttt{getopts});
+      \item an \textbf{Atomic Symlink Release Deployer \& Rollback Tool} (\texttt{rsync}, \texttt{curl}, \texttt{lsof}, \texttt{trap}, \texttt{ln -sfh});
+      \item an \textbf{Automated Git Pre-Commit Quality Gate} (\texttt{git diff --cached}, \texttt{grep}/\texttt{rg}, \texttt{bash -n});
+    \end{enumerate}
+  \item complete graded Easy, Medium and Hard capstone challenges inside a safe sandbox.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Principles of professional command-line engineering}
+
+Knowing individual commands makes you fast; combining them into \textbf{reliable systems} makes you a terminal pro. Before walking
+through three complete projects, keep four engineering habits in front of you:
+
+\begin{description}
+  \item[Idempotency] Running your command or script a second time should leave the system in the exact same valid state without
+    duplicating lines, nesting extra subdirectories (\texttt{cp -R} without checking), or crashing (\texttt{mkdir} without \texttt{-p}).
+  \item[Transactional updates] Never modify a live file or live production directory half-way in place. Build and verify the new
+    artefact in a temporary or versioned directory first, then cut over in a \textbf{single atomic operation} (\texttt{mv tmp target} or \texttt{ln -sfh releases/v2 current}).
+  \item[Clean stream separation] Human progress messages and warnings go to \texttt{stderr} (\texttt{>\&2}); structured results
+    (TSV, JSON, file paths) go to \texttt{stdout} so downstream tools like \texttt{jq} or \texttt{xargs} can consume your tool in a pipeline.
+  \item[Dry-run and fail-fast defaults] Every script that moves, syncs, deploys or deletes should start with \texttt{set -euo pipefail},
+    clean up via \texttt{trap}, and offer \texttt{-n} (dry run) so operators can preview actions calmly under pressure.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 12]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12/{logs,app-src,deploy-root/releases}
+$ cd ~/terminal-practice/ch12
+$ cat > logs/access-2026-12-28.log <<'EOF'
+2026-12-28T10:01:02Z 10.0.1.4 GET /api/books 200 24
+2026-12-28T10:01:05Z 10.0.1.9 POST /api/orders 500 820
+2026-12-28T10:01:09Z 10.0.1.4 GET /api/books 200 19
+EOF
+$ cat > logs/access-2026-12-29.log <<'EOF'
+2026-12-29T11:10:00Z 10.0.1.7 POST /api/orders 201 95
+2026-12-29T11:10:04Z 10.0.1.9 POST /api/orders 503 1410
+2026-12-29T11:10:12Z 10.0.1.4 GET /health 200 4
+EOF
+$ echo '<h1>Bookstore v1</h1>' > app-src/index.html
+$ echo '{"status":"ok","release":"v1"}' > app-src/health.json
+\end{lstlisting}
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Capstone glue commands: \texttt{tar}, \texttt{shasum} and \texttt{ln -sfh}}
+
+Before building the three capstones, let us cover two essential packaging tools (\texttt{tar} and \texttt{shasum}) and macOS's atomic directory-symlink flag (\texttt{ln -sfh}).
+
+\subsection{\texttt{tar} and \texttt{shasum} --- cross-platform release archives}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+COPYFILE_DISABLE=1 tar -czf archive.tar.gz -C parent_dir folder_name
+tar -tzf archive.tar.gz                       # list contents without extracting
+tar -xzf archive.tar.gz -C target_dir         # extract into target_dir
+shasum -a 256 archive.tar.gz > archive.tar.gz.sha256
+shasum -a 256 -c archive.tar.gz.sha256        # verify checksum
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-c / -t / -x & \textbf{C}reate archive / list (\textbf{t}able of contents) / e\textbf{x}tract archive.\\
+-z / -f FILE & Compress or decompress with gzip (\texttt{.tar.gz}) / read or write archive \texttt{FILE}.\\
+-C DIR & Change into \texttt{DIR} before archiving or extracting (avoids embedding long parent paths).\\
+shasum -a 256 -c & Recompute SHA-256 and compare against a saved checksum file, exiting non-zero on mismatch.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{tar -xzf} overwrites existing files on extraction]
+Extracting an archive overwrites any matching paths in the target folder without asking. Always inspect an unfamiliar archive first
+with \texttt{tar -tzf archive.tar.gz} and extract into a clean directory (\texttt{mkdir out \&\& tar -xzf archive.tar.gz -C out}).
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ COPYFILE_DISABLE=1 tar -czf app-v1.tar.gz -C app-src .
+$ tar -tzf app-v1.tar.gz
+./
+./health.json
+./index.html
+$ shasum -a 256 app-v1.tar.gz > app-v1.tar.gz.sha256
+$ cat app-v1.tar.gz.sha256
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  app-v1.tar.gz
+$ shasum -a 256 -c app-v1.tar.gz.sha256
+app-v1.tar.gz: OK
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--5] \texttt{-C app-src .} archives the contents of \texttt{app-src} cleanly; \texttt{tar -tzf} previews every path inside. (Your SHA-256 hash on line 8 will reflect the exact gzip timestamp/bytes on your Mac.)
+  \item[6--10] Records the 256-bit cryptographic digest and verifies it with \texttt{-c}.
+\end{itemize}
+
+\begin{macbox}[macOS \texttt{COPYFILE\_DISABLE=1} and \texttt{ln -sfh}]
+\begin{itemize}
+  \item \textbf{Hidden \texttt{.\_*} files in macOS tarballs:} When a file carries macOS extended attributes (\texttt{@}), BSD \texttt{tar} silently injects companion \texttt{.\_filename} AppleDouble metadata files into the archive, which clutter Linux servers! Prefixing \textbf{\texttt{COPYFILE\_DISABLE=1}} tells macOS's \texttt{bsdtar} not to pack extended attributes.
+  \item \textbf{Repointing a symlink to a directory:} If \texttt{current} is already a symlink to \texttt{releases/v1}, running plain \texttt{ln -sf releases/v2 current} follows \texttt{current} and creates \texttt{releases/v1/v2} inside \texttt{v1}! Pass \textbf{\texttt{-h}} (or \texttt{-n}, which BSD \texttt{ln} accepts as an alias for \texttt{-h}): \textbf{\texttt{ln -sfh releases/v2 current}} atomically replaces the \texttt{current} symlink itself on both macOS (\texttt{-sfh} / \texttt{-sfn}) and Linux (\texttt{-sfn}).
+\end{itemize}
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Capstone 1: Log Analytics \& SLA Alert Engine}
+
+\subsection*{Goal and design}
+Given a folder of space-separated API logs (\texttt{timestamp ip method path status latency\_ms}), build \texttt{logwatch.sh} that:
+aggregates across all \texttt{*.log} files, emits a clean JSON summary to \texttt{stdout} (using \texttt{awk} --- plus optional \texttt{jq .} formatting if installed!), logs alerts to \texttt{stderr}, and exits with code \texttt{2} if the HTTP \texttt{5xx} error percentage exceeds a threshold \texttt{-t PERCENT} (so cron or CI can page on-call automatically).
+
+\cmdpart{Complete script (\texttt{\textasciitilde/terminal-practice/ch12/logwatch.sh})}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+
+threshold=10
+while getopts ":ht:" opt; do
+    case "$opt" in
+        t) threshold="$OPTARG" ;;
+        h) echo "Usage: ${0##*/} [-t MAX_5XX_PCT] LOG_DIR"; exit 0 ;;
+        *) echo "Invalid flag (try -h)" >&2; exit 1 ;;
+    esac
+done
+shift $(( OPTIND - 1 ))
+
+[[ "$threshold" =~ ^[0-9]+$ ]] || { echo "Threshold must be an integer" >&2; exit 1; }
+log_dir="${1:?Usage: ${0##*/} [-t MAX_5XX_PCT] LOG_DIR}"
+logs=("$log_dir"/*.log)
+(( ${#logs[@]} > 0 )) || { echo "No .log files in $log_dir" >&2; exit 1; }
+
+summary="$(awk '
+  {
+    total += 1
+    sum_ms += $6
+    if ($6 > max_ms) max_ms = $6
+    if ($5 >= 500) err5xx += 1
+  }
+  END {
+    pct = (total > 0) ? (100.0 * err5xx / total) : 0
+    avg = (total > 0) ? (sum_ms / total) : 0
+    printf "{\"requests\":%d,\"errors_5xx\":%d,\"error_pct\":%.1f,\"avg_ms\":%.1f,\"max_ms\":%d}\n",
+           total, err5xx + 0, pct, avg, max_ms + 0
+  }
+' "${logs[@]}")"
+
+if command -v jq >/dev/null 2>&1; then
+    printf '%s\n' "$summary" | jq .
+else
+    printf '%s\n' "$summary"
+fi
+
+err_int="$(awk -F'[:,]' '{ printf "%d", $6 }' <<< "$summary")"
+if (( err_int > threshold )); then
+    printf 'ALERT: 5xx rate (%d%%) exceeds threshold (%d%%)!\n' "$err_int" "$threshold" >&2
+    exit 2
+fi
+\end{lstlisting}
+
+\cmdpart{Sample run}
+\begin{lstlisting}[style=numbered]
+$ chmod u+x logwatch.sh
+$ ./logwatch.sh -t 20 logs
+{
+  "requests": 6,
+  "errors_5xx": 2,
+  "error_pct": 33.3,
+  "avg_ms": 395.3,
+  "max_ms": 1410
+}
+ALERT: 5xx rate (33%) exceeds threshold (20%)!
+$ echo $?
+2
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 6--18] Parses \texttt{-t}, validates integer input via \texttt{=\textasciitilde}, and expands \texttt{"\$log\_dir"/*.log} safely into an array under \texttt{nullglob}.
+  \item[Script 20--33] One pass of \texttt{awk} across all log files computes request count, 5xx count, error percentage, average latency ($2372 / 6 = 395.3$\,ms) and peak latency ($1410$\,ms), emitting valid JSON.
+  \item[Script 35--45] Pretty-prints via \texttt{jq} when available (degrading gracefully to raw JSON on bare servers!), keeping \texttt{stdout} pure JSON while sending the SLA alert to \texttt{stderr} and returning exit code \texttt{2}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Capstone 2: Zero-Downtime Atomic Release Deployer}
+
+\subsection*{Goal and design}
+Professional deployments never overwrite live files half-way. Instead, \texttt{deploy-site.sh} syncs \texttt{SRC\_DIR} into a new versioned
+directory \texttt{deploy-root/releases/<release-id>}, spins up a temporary local HTTP server on port \texttt{18089} to smoke-test \texttt{/health.json}
+with \texttt{curl -fsS} (cleaning up the test server via \texttt{trap}!), and \emph{only if the health check passes} flips the live symlink
+\texttt{deploy-root/current} atomically via \texttt{ln -sfh}!
+
+\cmdpart{Complete script (\texttt{\textasciitilde/terminal-practice/ch12/deploy-site.sh})}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+set -euo pipefail
+
+test_pid=""
+cleanup() {
+    if [[ -n "${test_pid:-}" ]] && kill -0 "$test_pid" 2>/dev/null; then
+        kill "$test_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+log() { printf '[deploy] %s\n' "$*" >&2; }
+die() { log "FAILED: $*"; exit 1; }
+
+rel_id="${1:?Usage: ${0##*/} RELEASE_ID SRC_DIR DEPLOY_ROOT}"
+src_dir="${2:?Usage: ${0##*/} RELEASE_ID SRC_DIR DEPLOY_ROOT}"
+root_dir="${3:?Usage: ${0##*/} RELEASE_ID SRC_DIR DEPLOY_ROOT}"
+
+[[ -d "$src_dir" ]] || die "Source not found: $src_dir"
+mkdir -p "$root_dir/releases"
+stage_dir="$root_dir/releases/$rel_id"
+[[ ! -e "$stage_dir" ]] || die "Release $rel_id already exists"
+
+rsync -a --exclude='.DS_Store' --exclude='*.tmp' "$src_dir/" "$stage_dir/"
+log "Staged files into $stage_dir"
+
+python3 -m http.server 18089 --bind 127.0.0.1 --directory "$stage_dir" >/dev/null 2>&1 &
+test_pid=$!
+sleep 0.4
+
+health="$(curl -fsS 'http://127.0.0.1:18089/health.json')" || die "Smoke test HTTP error"
+grep -q '"status":"ok"' <<< "$health" || die "Unhealthy payload: $health"
+log "Smoke test passed: $health"
+
+ln -sfh "releases/$rel_id" "$root_dir/current"
+log "LIVE -> $(readlink "$root_dir/current")"
+\end{lstlisting}
+
+\cmdpart{Sample run}
+\begin{lstlisting}[style=numbered]
+$ chmod u+x deploy-site.sh
+$ ./deploy-site.sh 20261229-v1 app-src deploy-root
+[deploy] Staged files into deploy-root/releases/20261229-v1
+[deploy] Smoke test passed: {"status":"ok","release":"v1"}
+[deploy] LIVE -> releases/20261229-v1
+$ echo '{"status":"broken"}' > app-src/health.json
+$ ./deploy-site.sh 20261229-v2-bad app-src deploy-root
+[deploy] Staged files into deploy-root/releases/20261229-v2-bad
+[deploy] FAILED: Unhealthy payload: {"status":"broken"}
+$ readlink deploy-root/current
+releases/20261229-v1
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 4--10] \texttt{\$!} captures the background PID of the smoke-test web server; \texttt{kill -0 "\$test\_pid"} checks whether it is still alive before sending \texttt{SIGTERM} inside \texttt{cleanup}.
+  \item[Script 24--36] Stages with \texttt{rsync -a} (note the trailing slashes!), smoke-tests \texttt{/health.json} over local HTTP, and only then flips \texttt{current} atomically via \texttt{ln -sfh}.
+  \item[Session 6--11] When \texttt{v2-bad} fails its health check, the script aborts, \texttt{trap} stops the temporary Python server automatically, and \texttt{readlink deploy-root/current} proves \textbf{\texttt{v1} stayed live without a millisecond of downtime}!
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Capstone 3: Automated Git Pre-Commit Quality Gate}
+
+\subsection*{Goal and design}
+Every Git repository has a \texttt{.git/hooks/} folder. If an executable file named \texttt{.git/hooks/pre-commit} exists, Git runs it
+automatically every time you type \texttt{git commit}: if it exits \texttt{0}, the commit proceeds; if it exits non-zero, Git aborts the commit before history is polluted!
+
+\cmdpart{Complete hook (\texttt{pre-commit})}
+\begin{lstlisting}[style=script]
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail=0
+while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+
+    if [[ "${file##*/}" == ".DS_Store" || "$file" == *.env ]]; then
+        echo "[pre-commit] BLOCKED forbidden file: $file" >&2
+        fail=1
+    fi
+
+    if git show ":$file" | grep -qE '^(<<<<<<<|=======|>>>>>>>)'; then
+        echo "[pre-commit] BLOCKED unresolved merge markers in: $file" >&2
+        fail=1
+    fi
+
+    if git show ":$file" | grep -qiE '(api_key|secret_key|password)[[:space:]]*=[[:space:]]*["'\''][^"'\'']{6,}'; then
+        echo "[pre-commit] BLOCKED possible hardcoded secret in: $file" >&2
+        fail=1
+    fi
+
+    if [[ "$file" == *.sh ]]; then
+        if ! git show ":$file" | bash -n; then
+            echo "[pre-commit] BLOCKED Bash syntax error in: $file" >&2
+            fail=1
+        fi
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+exit "$fail"
+\end{lstlisting}
+
+\cmdpart{Sample run (inside a fresh practice repository)}
+\begin{lstlisting}[style=numbered]
+$ mkdir -p ~/terminal-practice/ch12/hook-demo && cd ~/terminal-practice/ch12/hook-demo
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ cp ../pre-commit .git/hooks/pre-commit && chmod u+x .git/hooks/pre-commit
+$ printf '#!/usr/bin/env bash\nif [[ 1 == 1 ]]; then echo hi\n' > broken.sh
+$ git add broken.sh
+$ git commit -m "Try committing broken script"
+bash: line 3: syntax error: unexpected end of file
+[pre-commit] BLOCKED Bash syntax error in: broken.sh
+$ printf 'fi\n' >> broken.sh && git add broken.sh
+$ git commit -m "Add valid script"
+[main (root-commit) 81c3f2a] Add valid script
+ 1 file changed, 3 insertions(+)
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Script 13, 18, 24] \textbf{Pro detail:} notice \texttt{git show ":\$file"} (note the leading colon \texttt{:}) instead of reading \texttt{"\$file"} from disk!
+        \texttt{git show ":\$file"} reads the \textbf{staged index version} --- so even if the developer used \texttt{git add -p} and has unstaged edits on disk, the hook inspects \emph{exactly} what is about to be committed!
+  \item[Script 29] Process substitution \texttt{< <(git diff --cached --name-only --diff-filter=ACM)} feeds Added, Copied and Modified staged file names into the \texttt{while} loop without running the loop in a subshell (so \texttt{fail=1} survives!).
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Common mistakes in capstone automation and how to fix them}
+
+\begin{description}
+  \item[Inspecting disk files instead of staged index blobs in \texttt{pre-commit}.] Reading \texttt{"\$file"} directly misses bugs or falsely flags unstaged WIP lines.
+    \emph{Fix:} pipe \texttt{git show ":\$file"} into linters inside \texttt{pre-commit}.
+  \item[Running \texttt{ln -sf dir link} without \texttt{-h}/\texttt{-n} on an existing symlink.] Nests a broken symlink \emph{inside} the previous release folder!
+    \emph{Fix:} always pass \texttt{ln -sfh target link} on macOS (or \texttt{ln -sfn}, supported by both BSD and GNU \texttt{ln}).
+  \item[Packing macOS \texttt{.\_*} metadata files into Linux deployment tarballs.] Confuses extractors and static file servers.
+    \emph{Fix:} prefix \texttt{COPYFILE\_DISABLE=1 tar -czf ...} on macOS.
+  \item[Hardcoding fixed port numbers without cleanup traps.] A crashed smoke test leaves port \texttt{18089} occupied, failing every subsequent run.
+    \emph{Fix:} always kill background test PIDs inside \texttt{trap cleanup EXIT} and check availability with \texttt{lsof -i :PORT}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Capstone Exercises}
+
+\begin{setupbox}[Setup for all Chapter 12 exercises]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12-ex
+$ cd ~/terminal-practice/ch12-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c12e1}{Clean cross-platform archive \& integrity check}
+Set up a project with extended attributes and temporary junk inside \texttt{\textasciitilde/terminal-practice/\allowbreak ch12-ex/e1}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12-ex/e1/widget/{src,cache}
+$ cd ~/terminal-practice/ch12-ex/e1
+$ echo 'print("widget v1")' > widget/src/main.py
+$ xattr -w com.example.demo "meta" widget/src/main.py
+$ touch widget/.DS_Store widget/cache/temp.tmp
+\end{lstlisting}
+Write commands to:
+(a) create \texttt{widget-1.0.0.tar.gz} excluding \texttt{.DS\_Store}, \texttt{cache/} and \texttt{*.tmp}, suppressing macOS \texttt{.\_*} AppleDouble files;
+(b) list the archive's contents with \texttt{tar -tzf} to prove only clean paths are inside;
+(c) generate \texttt{widget-1.0.0.tar.gz.sha256}, verify it with \texttt{shasum -a 256 -c}, and extract into a fresh \texttt{verify-out/} folder.
+\end{exercise}
+
+\begin{exercise}{Easy}{c12e2}{Extend the Git pre-commit hook}
+Create a fresh local Git repo in \texttt{\textasciitilde/terminal-practice/ch12-ex/e2} (\texttt{mkdir -p e2 \&\& cd e2 \&\& git init -b main} plus local \texttt{user.name}/\texttt{user.email}), install Capstone 3's \texttt{.git/hooks/pre-commit}, and extend it so it \emph{also}:
+(a) blocks any staged \texttt{*.json} file that is invalid JSON (validate staged content via \texttt{git show ":\$file" | python3 -m json.tool >/dev/null} or \texttt{jq empty});
+(b) blocks any staged file larger than 100,000 bytes (hint: \texttt{git cat-file -s ":\$file"} prints exact byte size of the staged blob!).
+Test that broken JSON and an oversized file are blocked, while valid JSON commits cleanly (and note how \texttt{git commit --no-verify} acts as an emergency bypass).
+\end{exercise}
+
+\begin{exercise}{Medium}{c12e3}{Add instant rollback and pruning to the deployer}
+Copy Capstone 2's setup and \texttt{deploy-site.sh} into \texttt{\textasciitilde/terminal-practice/ch12-ex/e3} (\texttt{mkdir -p e3 \&\& cd e3}) and upgrade \texttt{deploy-site.sh} with two real production capabilities:
+(a) \texttt{./deploy-site.sh --rollback DEPLOY\_ROOT}: inspects \texttt{DEPLOY\_ROOT/releases/}, identifies the most recent release \emph{prior} to the one \texttt{current} points to, switches \texttt{current} back atomically with \texttt{ln -sfh}, and prints the rolled-back target (aborting cleanly if fewer than two valid releases exist);
+(b) \texttt{--keep N} (default \texttt{3}) during normal deploys: after switching \texttt{current}, removes failed or older release directories beyond the newest \texttt{N} valid releases (never deleting whichever folder \texttt{current} points to!). Test deploying \texttt{v1}, \texttt{v2}, \texttt{v3}, \texttt{v4}, verifying pruning, and rolling back from \texttt{v4} to \texttt{v3}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c12e4}{Markdown + JSON engineering status dashboard}
+Set up sample Git and log data in \texttt{\textasciitilde/terminal-practice/ch12-ex/e4}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch12-ex/e4/repo/src ~/terminal-practice/ch12-ex/e4/logs
+$ cd ~/terminal-practice/ch12-ex/e4/repo
+$ git init -b main && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ printf '# TODO: add auth\ndef handler():\n    return 200\n' > src/server.py
+$ git add . && git commit -m "Initial server"
+$ printf '# FIXME: validate input\n' >> src/server.py && git commit -am "Note validation"
+$ cd ~/terminal-practice/ch12-ex/e4
+$ printf '10.0.0.1 GET / 200 12\n10.0.0.2 POST /pay 502 910\n10.0.0.1 GET / 200 15\n' > logs/today.log
+\end{lstlisting}
+Write an executable Bash script \texttt{daily-digest.sh REPO\_DIR LOG\_DIR OUT.md} that generates a clean GitHub-Flavored Markdown report containing:
+(1) latest Git branch, short commit hash (\texttt{git -C "\$repo" rev-parse --short HEAD}) and last 5 one-line commits;
+(2) count and list of \texttt{TODO}/\texttt{FIXME} lines in tracked files (\texttt{git -C "\$repo" grep -nE 'TODO|FIXME'});
+(3) traffic table (requests, 5xx count, top IP, average latency) from \texttt{LOG\_DIR}.
+\end{exercise}
+
+\begin{exercise}{Hard}{c12e5}{Local task runner \& file-change test watcher}
+Inside \texttt{\textasciitilde/terminal-practice/ch12-ex/e5} (\texttt{mkdir -p e5/src e5/tests \&\& cd e5}), build a zero-dependency Bash test runner and watcher \texttt{watch-tests.sh [-o] SRC\_DIR TEST\_CMD}:
+(a) computes a combined fingerprint of all files in \texttt{SRC\_DIR} using \texttt{find "\$src" -type f -print0 | sort -z | xargs -0 stat -f '\%m \%z \%N' | shasum -a 256} (give the Linux \texttt{stat -c} equivalent in a comment!);
+(b) with \texttt{-o} (one-shot), runs \texttt{TEST\_CMD} once and exits with its exact status; without \texttt{-o}, polls every 1 second until \key{Ctrl}+\key{C} (handling \texttt{SIGINT} cleanly via \texttt{trap}), re-running \texttt{TEST\_CMD} and printing pass/fail timestamps \emph{only} whenever a file's content or mtime changes! Test with \texttt{-o} and a quick 3-second background edit simulation.
+\end{exercise}
+
+\begin{exercise}{Hard}{c12e6}{Final Capstone: End-to-End Mini CI/CD Pipeline}
+Put every chapter of this book together inside \texttt{\textasciitilde/terminal-practice/ch12-ex/e6}! Build a local mini CI/CD system consisting of:
+\begin{enumerate}
+  \item A local bare Git remote \texttt{remote.git} and developer clone \texttt{service-dev/} containing \texttt{config.json} (\texttt{\{"service":"catalog","version":"1.0.0","port":18095\}}), \texttt{public/index.html}, \texttt{public/health.json}, and an installed \texttt{pre-commit} hook validating JSON and blocking secrets.
+  \item A strict-mode pipeline script \texttt{ci-pipeline.sh [-n] REMOTE\_GIT WORK\_ROOT} that:
+    \begin{itemize}
+      \item clones \texttt{REMOTE\_GIT} freshly into a \texttt{mktemp -d} build workspace (cleaned automatically by \texttt{trap});
+      \item reads \texttt{service} and \texttt{version} from \texttt{config.json} (using \texttt{jq -r} or \texttt{python3}), verifying all expected files exist;
+      \item packages \texttt{public/} + \texttt{config.json} into \texttt{WORK\_ROOT/\allowbreak artifacts/\allowbreak <service>-<version>.tar.gz} (with \texttt{COPYFILE\_DISABLE=1}) + \texttt{.sha256};
+      \item verifies the \texttt{.sha256} digest, extracts into \texttt{WORK\_ROOT/releases/<service>-<version>/}, smoke-tests \texttt{health.json} over local HTTP on a temporary port, atomically flips \texttt{WORK\_ROOT/current}, and appends a JSON audit record (\texttt{timestamp}, \texttt{commit}, \texttt{version}, \texttt{sha256}) to \texttt{WORK\_ROOT/deployments.jsonl}!
+    \end{itemize}
+\end{enumerate}
+Commit \texttt{1.0.0} in \texttt{service-dev/}, push to \texttt{remote.git}, run \texttt{./ci-pipeline.sh -n} (dry run) and real \texttt{./ci-pipeline.sh}, then bump to \texttt{1.1.0}, push, re-run \texttt{./ci-pipeline.sh}, and inspect \texttt{WORK\_ROOT/current} and \texttt{WORK\_ROOT/deployments.jsonl}!
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Capstone Engineering \& Glue Tools}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.44\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Pattern / command} & \textbf{Purpose}\\
+\cheatgroup{Cross-platform archiving \& checksums}
+COPYFILE\_DISABLE=1 tar -czf a.tgz -C dir . & Pack \texttt{dir} without macOS \texttt{.\_*} extended-attribute files\\
+tar -tzf a.tgz \textrm{/} tar -xzf a.tgz -C out & List archive safely / extract into \texttt{out/}\\
+shasum -a 256 a.tgz > a.tgz.sha256 & Write portable SHA-256 checksum (macOS \& Linux)\\
+shasum -a 256 -c a.tgz.sha256 & Verify archive integrity against checksum file\\
+\cheatgroup{Atomic updates \& symlinks}
+mv "\$tmpdir/out" "\$target" & Atomic single-file replacement (never half-written)\\
+ln -sfh "releases/\$id" "\$root/current" & Atomically repoint directory symlink (\texttt{-sfh}/\texttt{-sfn} on macOS)\\
+readlink "\$root/current" & Inspect where a symlink currently points\\
+\cheatgroup{Git automation \& hooks}
+.git/hooks/pre-commit \textrm{(chmod u+x)} & Client hook run before commit (non-zero exit blocks commit)\\
+git diff --cached --name-only --diff-filter=ACM & List Added/Copied/Modified staged files\\
+git show ":\$file" & Stream \emph{staged index content} of \texttt{\$file} (not working tree)\\
+git -C "\$repo" rev-parse --short HEAD & Run Git in \texttt{\$repo} and print short current commit hash\\
+\cheatgroup{Production script checklist}
+\#!/usr/bin/env bash + set -euo pipefail & Fail fast on command, unset-variable, and pipeline errors\\
+trap cleanup EXIT + mktemp -d & Guaranteed cleanup of temp dirs and background test PIDs\\
+log() \{ printf '...\%s\textbackslash n' "\$*" >\&2; \} & Diagnostics to \texttt{stderr}; machine data (JSON/TSV) to \texttt{stdout}\\
+-n / --dry-run + -h / --help & Let operators preview destructive/deploy steps safely\\
+command -v jq >/dev/null 2>\&1 & Feature-detect optional CLI tools gracefully\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{You made it!} From \texttt{pwd} and \texttt{man ls} to strict-mode Bash, \texttt{awk}/\texttt{jq} pipelines, SSH tunnels, Git hooks and zero-downtime atomic deployments --- you now have the full Unix command-line toolkit.
+\end{cheatsheet}

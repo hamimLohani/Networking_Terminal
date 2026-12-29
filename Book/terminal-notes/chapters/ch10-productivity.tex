@@ -1,0 +1,546 @@
+%% ============================================================
+%% Chapter 10: Productivity tools (Homebrew, fzf, ripgrep, tmux, jq, Vim)
+%% ============================================================
+\chapter{Productivity Tools}
+\label{ch:productivity}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item install, upgrade and document macOS command-line tools and apps reproducibly with \textbf{Homebrew} (\cmd{brew});
+  \item search huge codebases in milliseconds with \textbf{ripgrep} (\cmd{rg}), understanding how it handles \texttt{.gitignore} and hidden files;
+  \item interactively fuzzy-find files, command history and command outputs with \textbf{\cmd{fzf}};
+  \item pretty-print, filter and reshape JSON API responses cleanly in pipelines with \textbf{\cmd{jq}};
+  \item keep multiple persistent terminal panes and sessions alive locally or over SSH with \textbf{\cmd{tmux}};
+  \item navigate, edit, search-and-replace and save (or exit!) confidently in \textbf{Vim} (\cmd{vim}).
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Why add modern tools on top of classic Unix?}
+
+Chapters 1--9 deliberately taught tools pre-installed on virtually every Mac and Linux server (\texttt{grep}, \texttt{find},
+\texttt{sed}, \texttt{awk}, \texttt{ssh}), because on a locked-down production container those are all you have. On your own
+MacBook, however, six additional tools remove huge amounts of daily friction:
+
+\begin{itemize}
+  \item \textbf{Homebrew (\texttt{brew})} installs developer tools cleanly in user space without \texttt{sudo}.
+  \item \textbf{ripgrep (\texttt{rg})} searches code 5--20$\times$ faster than \texttt{grep -r}, skips \texttt{.git}/\texttt{node\_modules} automatically, and supports \texttt{\textbackslash d}/\texttt{\textbackslash w} regexes natively.
+  \item \textbf{\texttt{fzf}} turns any list (files, history, branches, PIDs) into an instant keyboard-driven fuzzy menu.
+  \item \textbf{\texttt{jq}} parses JSON structurally --- never again try to parse JSON with brittle \texttt{grep} and \texttt{sed}!
+  \item \textbf{\texttt{tmux}} gives you persistent workspaces, split panes, and SSH sessions that survive Wi-Fi drops.
+  \item \textbf{Vim (\texttt{vim})} is pre-installed on macOS \emph{and} every Unix server on earth; knowing its modal model makes quick terminal edits effortless.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Homebrew: the macOS package manager (\texttt{brew})}
+
+Homebrew installs two kinds of packages: \textbf{formulae} (command-line tools and libraries, compiled or bottled into
+\texttt{/opt/homebrew} on Apple silicon or \texttt{/usr/local} on Intel Macs) and \textbf{casks} (macOS \texttt{.app} applications
+such as iTerm2 or Ghostty). If Homebrew is not installed yet, follow the official instructions at \url{https://brew.sh} (after
+installing Xcode Command Line Tools via \texttt{xcode-select --install}).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+brew search text
+brew info package
+brew install package [package ...]
+brew install --cask app-name
+brew update && brew upgrade
+brew list / brew uninstall package
+brew bundle dump                  # export installed packages to ./Brewfile
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+--cask & Operate on a GUI macOS application rather than a CLI formula.\\
+brew doctor & Check your Homebrew setup and \texttt{PATH} for common configuration problems.\\
+brew cleanup & Delete old cached download archives and superseded package versions.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: never run \texttt{sudo brew}, and take care with \texttt{--zap}]
+Homebrew manages its own prefix under your normal user account and explicitly refuses to run under \texttt{sudo}. Also note that
+\texttt{brew uninstall --cask --zap app} deletes not only the application bundle, but \emph{also} its user preference and data folders in \texttt{\textasciitilde/Library}; use plain \texttt{brew uninstall --cask app} when you want to keep your app settings.
+\end{warningbox}
+
+\cmdpart{Worked example: installing this chapter's toolkit}
+\begin{lstlisting}[style=numbered]
+$ brew --prefix
+/opt/homebrew
+$ brew install ripgrep fzf jq tmux shellcheck tlrc
+==> Fetching ripgrep
+==> Pouring ripgrep--14.1.1.arm64_sequoia.bottle.tar.gz
+...
+$ which rg fzf jq tmux vim
+/opt/homebrew/bin/rg
+/opt/homebrew/bin/fzf
+/opt/homebrew/bin/jq
+/opt/homebrew/bin/tmux
+/usr/bin/vim
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Shows Homebrew's root directory (\texttt{/opt/homebrew} on M-series Macs, \texttt{/usr/local} on Intel). Ensure \texttt{/opt/homebrew/bin} is on your \texttt{PATH} (Chapter~\ref{ch:config}; \texttt{eval "\$(/opt/homebrew/bin/brew shellenv)"} in \texttt{.zprofile} sets \texttt{PATH} and \texttt{MANPATH}).
+  \item[3--6] Installs \texttt{rg}, \texttt{fzf}, \texttt{jq}, \texttt{tmux}, \texttt{shellcheck} (Bash script linter for Chapter~\ref{ch:scripting}) and \texttt{tlrc} (a fast \texttt{tldr} client providing example-focused command cheat pages).
+  \item[7--12] Confirms the four new tools sit in \texttt{/opt/homebrew/bin}, while \texttt{vim} is already built into macOS at \texttt{/usr/bin/vim}.
+\end{itemize}
+
+\begin{macbox}[Installing GNU tools via Homebrew without breaking macOS]
+If you ever want GNU \texttt{sed}, \texttt{grep}, \texttt{find} or \texttt{coreutils} on your Mac, \texttt{brew install gnu-sed grep findutils coreutils}
+installs them with a \textbf{\texttt{g} prefix}: \texttt{gsed}, \texttt{ggrep}, \texttt{gfind}, \texttt{gdate}, \texttt{gstat}. Keep the \texttt{g} prefix!
+Prepending their unprefixed \texttt{gnubin} directories ahead of \texttt{/usr/bin} can break macOS scripts that expect BSD flags.
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 10]
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch10/{src,dist}
+$ cd ~/terminal-practice/ch10
+$ echo "dist/" > .gitignore
+$ printf 'def fetch_user(uid: int):\n    # TODO: add timeout\n    return {"id": uid}\n' > src/api.py
+$ printf 'DB_PORT = 5432\n# todo: pool connections\n' > src/db.py
+$ echo 'SECRET_KEY=dev-only' > .env
+$ echo 'console.log("TODO bundled");' > dist/bundle.js
+$ cat > releases.json <<'EOF'
+[
+  {"tag": "v1.2.0", "prerelease": false, "downloads": 1840, "author": {"login": "alice"}},
+  {"tag": "v1.3.0-rc1", "prerelease": true, "downloads": 120, "author": {"login": "bob"}},
+  {"tag": "v1.1.0", "prerelease": false, "downloads": 950, "author": {"login": "alice"}}
+]
+EOF
+\end{lstlisting}
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Fast code search: \texttt{ripgrep} (\texttt{rg})}
+
+By default, \texttt{rg} searches the current directory recursively, \textbf{automatically skips} anything matched by \texttt{.gitignore},
+hidden dotfiles (like \texttt{.git/} and \texttt{.env}), and binary files, and supports modern regexes (\texttt{\textbackslash d}, \texttt{\textbackslash w}, \texttt{\textbackslash b}).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+rg [options] 'pattern' [path ...]
+rg --files [path ...]             # fast .gitignore-aware file list
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-S & Smart case: case-insensitive if pattern is all lowercase, case-sensitive if pattern contains capitals!\\
+-i / -w / -F & Always ignore case / whole words only / fixed literal string (no regex).\\
+-t TYPE / -g GLOB & Search only a language type (\texttt{-t py}, \texttt{-t js}) or filename glob (\texttt{-g '*.md'}, \texttt{-g '!tests/*'}).\\
+-l / -c / -C N & Print matching file names only / match counts per file / \texttt{N} lines of context.\\
+--hidden \textrm{(or} -.\textrm{)} & Also search hidden files and directories (e.g. \texttt{.env}, \texttt{.github/}).\\
+-u / -uu & Unrestricted: \texttt{-u} ignores \texttt{.gitignore}; \texttt{-uu} ignores \texttt{.gitignore} \emph{and} searches hidden files.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ rg -S todo
+src/db.py
+2:# todo: pool connections
+
+src/api.py
+2:    # TODO: add timeout
+$ rg -uu TODO
+dist/bundle.js
+1:console.log("TODO bundled");
+
+src/api.py
+2:    # TODO: add timeout
+$ rg --hidden 'SECRET_KEY'
+.env
+1:SECRET_KEY=dev-only
+$ rg -t py '\b\d{4}\b'
+src/db.py
+1:DB_PORT = 5432
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Note you do not even need \texttt{-r} or \texttt{.}: \texttt{rg -S todo} searches recursively with smart case, finding both \texttt{todo} and \texttt{TODO} in \texttt{src/} while automatically skipping \texttt{dist/bundle.js} (because \texttt{dist/} is in \texttt{.gitignore}!).
+        (Note: when piped into another command, \texttt{rg} switches automatically to compact \texttt{file:line:text} format.)
+  \item[7--12] \texttt{-uu} overrides \texttt{.gitignore}, revealing the match inside \texttt{dist/bundle.js}.
+  \item[13--15] \texttt{--hidden} finds secrets or settings inside dotfiles like \texttt{.env} or \texttt{.github/workflows/}.
+  \item[16--18] Restricts to Python files (\texttt{-t py}) and uses word boundaries plus \texttt{\textbackslash d\{4\}} --- syntax that BSD \texttt{grep} lacks without \texttt{-P}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Interactive fuzzy finding: \texttt{fzf}}
+
+\texttt{fzf} reads lines from \texttt{stdin}, opens an interactive search prompt right below your cursor, filters lines instantly by
+fuzzy characters (typing \texttt{sap} matches \texttt{\textbf{s}rc/\textbf{ap}i.py}), and prints the chosen line(s) to \texttt{stdout} when you press \key{Return} (\key{Esc} or \key{Ctrl}+\key{C} cancels with exit code \texttt{130}).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+producer | fzf [-m] [--preview 'command {}'] [--query 'initial']
+source <(fzf --zsh)               # enable Ctrl-R, Ctrl-T, Option-C in ~/.zshrc
+\end{lstlisting}
+
+\cmdpart{Key options and zsh keybindings}
+\begin{optiontable}
+-m \textrm{or} --multi & Select multiple items with \key{Tab} / \key{Shift}+\key{Tab}, then confirm with \key{Return}.\\
+--preview 'CMD \{\}' & Show a live side panel running \texttt{CMD} on the highlighted item \texttt{\{\}}.\\
+\key{Ctrl}+\key{R} & (with \texttt{fzf --zsh}) Fuzzy-search your entire zsh command history!\\
+\key{Ctrl}+\key{T} & (with \texttt{fzf --zsh}) Fuzzy-pick file path(s) and paste them onto your current command line.\\
+\key{Option}+\key{C} & (with \texttt{fzf --zsh}) Fuzzy-pick a subdirectory and \texttt{cd} into it.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ rg --files | fzf --preview 'head -n 20 {}'
+> api
+  1/3
+> src/api.py
+$ selected="$(rg --files | fzf --filter='db')"
+$ echo "$selected"
+src/db.py
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] \texttt{rg --files} feeds clean project paths into \texttt{fzf}, which displays a live 20-line preview of whichever file is highlighted. Typing \texttt{api} narrows 3 files to 1; pressing \key{Return} outputs \texttt{src/api.py} (try \texttt{vim "\$(rg --files | fzf)"}!).
+  \item[5--7] \texttt{--filter='db'} runs \texttt{fzf}'s fuzzy matcher non-interactively (handy in scripts and tests!).
+\end{itemize}
+
+\begin{checkbox}
+\texttt{source <(fzf --zsh)} requires \texttt{fzf} 0.48 or newer (current Homebrew installs this). If an older \texttt{fzf} says
+\texttt{unknown option: --zsh}, check \texttt{fzf --version} or load \texttt{/opt/homebrew/opt/fzf/shell/key-bindings.zsh}.
+\end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Processing JSON cleanly: \texttt{jq}}
+
+\texttt{jq} runs a filter expression over JSON input (from a file or piped from \texttt{curl -fsSL}) and outputs valid, coloured JSON (or raw lines with \texttt{-r}).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+jq [-r] [-c] [--arg name val] 'filter' [file ...]
+\end{lstlisting}
+
+\cmdpart{Key options and filter expressions}
+\begin{optiontable}
+-r & \textbf{Raw output:} strip surrounding JSON quotes from string results (essential for shell variables and TSV!).\\
+-c & Compact output: one JSON value per line instead of multi-line pretty printing.\\
+--arg k "\$v" & Pass shell string \texttt{\$v} safely into \texttt{jq} as variable \texttt{\$k} (never concatenate shell strings into \texttt{jq} code!).\\
+. / .foo / .[0] & Entire input (pretty-printed) / field \texttt{foo} / first array element.\\
+.[] & Unpack an array so downstream filters run once per element.\\
+select(cond) & Keep only elements where \texttt{cond} is true (e.g. \texttt{select(.prerelease == false)}).\\
+\{a: .x, b: .y\} / {[}...{]} & Construct new JSON objects / wrap stream results back into an array.\\
+@tsv & Format an array of fields as tab-separated columns (use with \texttt{-r}).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ jq '.[0].tag' releases.json
+"v1.2.0"
+$ jq -r '.[0].tag' releases.json
+v1.2.0
+$ jq -r '.[] | select(.prerelease == false) | [.tag, .author.login, .downloads] | @tsv' releases.json
+v1.2.0  alice   1840
+v1.1.0  alice   950
+$ jq '[.[] | .downloads] | add' releases.json
+2910
+$ jq --arg who "alice" '[.[] | select(.author.login == $who) | .tag]' releases.json
+[
+  "v1.2.0",
+  "v1.1.0"
+]
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] Without \texttt{-r}, \texttt{jq} outputs a JSON string literal \emph{including} quotes (\texttt{"v1.2.0"}). With \texttt{-r}, it prints raw \texttt{v1.2.0}, ready for \texttt{tag="\$(jq -r '.[0].tag' releases.json)"}.
+  \item[5--7] Notice \texttt{|} \emph{inside} \texttt{jq}'s single quotes is \texttt{jq}'s internal pipeline: unpack the array (\texttt{.[]}), keep non-prereleases, pick three fields into a row array, and render as tab-separated text (\texttt{@tsv}), ready for \texttt{awk} or \texttt{sort}!
+  \item[8--9] Collects all \texttt{downloads} numbers into an array and sums them with \texttt{add} ($1840 + 120 + 950 = 2910$).
+  \item[10--14] Passes a shell value via \texttt{--arg who "alice"} and references \texttt{\$who} safely inside single-quoted \texttt{jq}.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Terminal multiplexing: \texttt{tmux}}
+
+\texttt{tmux} splits one terminal window into multiple \textbf{panes} (side-by-side or stacked) and \textbf{windows} (tabs), all hosted by a
+background server process. If you \textbf{detach} from a \texttt{tmux} session (or your SSH connection drops!), every dev server, build and
+editor inside that session \emph{keeps running} until you \textbf{re-attach}.
+
+\cmdpart{Commands outside \texttt{tmux}}
+\begin{lstlisting}
+tmux new -s work                  # create and attach to a named session "work"
+tmux ls                           # list running sessions
+tmux attach -t work               # re-attach to session "work" (short: tmux a -t work)
+tmux kill-session -t work         # close and destroy session "work"
+\end{lstlisting}
+
+\cmdpart{Essential keys inside \texttt{tmux} (press Prefix \key{Ctrl}+\key{B}, release, then press the key)}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{After \key{Ctrl}+\key{B}} & \textbf{Action}\\
+\midrule
+\key{d} & \textbf{Detach} from session (session keeps running in background!)\\
+\key{\%} / \key{"} & Split current pane \textbf{left/right} (\texttt{\%}) / \textbf{top/bottom} (\texttt{"})\\
+\key{Arrow keys} & Move focus between panes\\
+\key{z} & \textbf{Zoom} current pane full-screen (press \key{Ctrl}+\key{B} \key{z} again to unzoom)\\
+\key{x} (or type \texttt{exit}) & Close current pane\\
+\key{c} / \key{n} / \key{p} / \key{0}--\key{9} & Create new window (\texttt{c}) / next (\texttt{n}) / previous (\texttt{p}) / jump to window number\\
+\key{[} & Enter scroll/copy mode (scroll with arrows/\key{PgUp}; press \key{q} to return to live prompt)\\
+\key{?} & List all keybindings (\key{q} closes help)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ tmux new -s dev
+(inside tmux: run a server, press Ctrl-B % to open a right pane, press Ctrl-B d to detach)
+[detached (from session dev)]
+$ tmux ls
+dev: 1 windows (created Tue Dec 29 19:50:10 2026)
+$ tmux attach -t dev
+(inside tmux: type exit in each pane to end the session)
+[exited]
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--3] Launches session \texttt{dev} (shown by a green status bar along the bottom). After splitting panes with \key{Ctrl}+\key{B} \key{\%} and detaching with \key{Ctrl}+\key{B} \key{d}, you return to your normal macOS prompt while \texttt{dev} stays alive.
+  \item[4--8] \texttt{tmux ls} confirms \texttt{dev} is running; \texttt{tmux attach -t dev} restores your exact panes and running programs.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Vim basics (\texttt{vim})}
+
+Unlike ordinary editors where every key inserts text, Vim is \textbf{modal}: in \textbf{Normal mode} (the mode Vim starts in!), letter keys are
+navigation and editing commands! You switch briefly into \textbf{Insert mode} to type new text, then press \textbf{\key{Esc}} to return to Normal mode.
+
+\begin{lstlisting}
+            i, a, o (insert text)
+   +-------------------------------------+
+   |                                     v
+[ NORMAL MODE ] <------------------- [ INSERT MODE ]
+   |   ^            Esc (or Ctrl-[)
+   |   | Esc
+   v   |
+[ :COMMAND / /SEARCH / v VISUAL ]
+\end{lstlisting}
+
+\begin{warningbox}[Warning: \texttt{:q!} discards unsaved edits permanently]
+Inside Vim, \texttt{:wq} saves and quits, whereas \texttt{:q!} quits immediately and \textbf{throws away every unsaved change} since your last \texttt{:w}.
+Double-check whether you want to keep your changes before typing \texttt{:q!}.
+\end{warningbox}
+
+\cmdpart{Syntax and survival commands (press \key{Esc} first!)}
+\begin{lstlisting}
+vim file                          # open or create file
+vim +42 file                      # open file directly at line 42
+\end{lstlisting}
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Normal-mode keys} & \textbf{What they do}\\
+\midrule
+\texttt{:w} / \texttt{:q} / \texttt{:wq} (or \texttt{ZZ}) & Save / quit (fails if unsaved) / save and quit\\
+\texttt{:q!} & Quit \emph{without} saving (discards edits!)\\
+\texttt{h j k l} (or arrows) & Left, down, up, right\\
+\texttt{w} / \texttt{b} / \texttt{0} / \texttt{\$} & Next word / previous word / start of line / end of line\\
+\texttt{gg} / \texttt{G} / \texttt{42G} & First line / last line / jump to line 42\\
+\texttt{i} / \texttt{a} / \texttt{A} & Insert before cursor / after cursor / at end of line\\
+\texttt{o} / \texttt{O} & Open a new line below / above cursor and enter Insert mode\\
+\texttt{x} / \texttt{dd} / \texttt{dw} & Delete character / cut whole line / delete to next word\\
+\texttt{yy} / \texttt{p} & Copy (``yank'') whole line / paste below cursor\\
+\texttt{ciw} / \texttt{ci"} & Change inside current word / change inside \texttt{"quotes"}\\
+\texttt{u} / \key{Ctrl}+\key{R} & Undo / redo\\
+\texttt{/word} (\texttt{n} / \texttt{N}) & Search forward for \texttt{word} (next / previous match)\\
+\texttt{:\%s/old/new/gc} & Replace \texttt{old} with \texttt{new} across whole file, confirming each (\texttt{c})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\cmdpart{Worked example: editing a Git commit or config file in 10 seconds}
+\begin{lstlisting}[style=numbered]
+$ cp src/db.py db-edit.py
+$ vim db-edit.py
+\end{lstlisting}
+
+\cmdpart{Step by step inside Vim}
+\begin{enumerate}
+  \item Vim opens in \textbf{Normal mode} on line 1 (\texttt{DB\_PORT = 5432}).
+  \item Press \texttt{\$} to jump to the end of line 1, then \texttt{bi} or \texttt{ciw} on \texttt{5432}, type \texttt{5433}, and press \key{Esc} to return to Normal mode.
+  \item Press \texttt{G} (last line), press \texttt{o} (open new line below in Insert mode), type \texttt{DB\_TIMEOUT = 30}, and press \key{Esc}.
+  \item Type \texttt{:wq} and press \key{Return} to save and return to zsh. Run \texttt{vimtutor} in your terminal any time for an interactive 25-minute hands-on lesson built right into macOS!
+\end{enumerate}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[``\texttt{rg} says no matches, but I \emph{know} the string is in \texttt{.env} or \texttt{build/}!'' ] By design, \texttt{rg} skips dotfiles and \texttt{.gitignore}d paths.
+    \emph{Fix:} add \texttt{--hidden} (\texttt{-.}) for dotfiles, or \texttt{-u} / \texttt{-uu} to ignore \texttt{.gitignore}.
+  \item[Extra quotes around values extracted by \texttt{jq}.] \texttt{jq '.tag' f.json} outputs \texttt{"v1.2.0"} with literal quote marks.
+    \emph{Fix:} pass \texttt{-r} (\texttt{jq -r '.tag' f.json}) whenever feeding shell variables, filenames or \texttt{@tsv}.
+  \item[Interpolating shell variables directly into \texttt{jq} filters.] \texttt{jq ".[] | select(.name == '\$x')"} breaks on single/double quotes and risks injection.
+    \emph{Fix:} single-quote the filter and pass \texttt{--arg x "\$x" '.[] | select(.name == \$x)'}.
+  \item[Nesting \texttt{tmux} inside \texttt{tmux}.] Typing \texttt{tmux new} when already inside \texttt{tmux} creates two status bars where \key{Ctrl}+\key{B} talks only to the outer session.
+    \emph{Fix:} check \texttt{echo "\$\{TMUX:-\}"} or look for the bottom status bar; create a new window with \key{Ctrl}+\key{B} \key{c} instead.
+  \item[Typing text in Vim before pressing \texttt{i}.] Pressing \texttt{hello} in Normal mode moves left (\texttt{h}), jumps to word end (\texttt{e}), moves right twice (\texttt{ll}), and opens a new line (\texttt{o})!
+    \emph{Fix:} press \key{Esc}, press \texttt{u} until undone, then press \texttt{i} (notice \texttt{-- INSERT --} at the bottom if \texttt{:set showmode} is on) before typing.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 10 exercises]
+Run the chapter setup first (and install \texttt{ripgrep fzf jq tmux} with Homebrew if you have not yet), then copy the practice workspace:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch10-ex
+$ cd ~/terminal-practice/ch10-ex
+$ cp -R ~/terminal-practice/ch10/. .
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c10e1}{Homebrew inspection and Brewfile}
+In \texttt{\textasciitilde/terminal-practice/ch10-ex}:
+(a) print your Homebrew prefix directory, Homebrew version, and check \texttt{brew doctor} (noting any warnings without modifying system files);
+(b) inspect metadata and dependencies of \texttt{jq} using \texttt{brew info jq};
+(c) generate a \texttt{Brewfile} inside \texttt{\textasciitilde/terminal-practice/ch10-ex} capturing your currently installed packages (\texttt{brew bundle dump --file=./Brewfile}) and view its first 15 lines. (If Homebrew is not installed on this machine, write down the exact commands and expected sections.)
+\end{exercise}
+
+\begin{exercise}{Easy}{c10e2}{ripgrep visibility rules}
+In \texttt{\textasciitilde/terminal-practice/ch10-ex}:
+(a) use \texttt{rg} with smart-case to find all \texttt{todo} comments in non-ignored source files, printing \texttt{file:line:match} (\texttt{--vimgrep} or \texttt{-n});
+(b) search for \texttt{TODO} \emph{including} files ignored by \texttt{.gitignore};
+(c) search for any assignment \texttt{\textasciicircum{}[A-Z\_]+=.*\$} across \emph{hidden} dotfiles as well as regular files;
+(d) list all non-ignored files in the workspace using \texttt{rg}, then exclude \texttt{*.json} using \texttt{-g}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c10e3}{Vim muscle-memory drill}
+Create a practice file in \texttt{\textasciitilde/terminal-practice/ch10-ex}:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ cat > edit-me.txt <<'EOF'
+host = old-server.local
+port = 8000
+extra junk line to delete
+mode = old-server.local
+EOF
+\end{lstlisting}
+Open \texttt{vim edit-me.txt} and perform these edits cleanly:
+(a) delete line 3 (\texttt{extra junk line to delete}) in Normal mode with two keystrokes;
+(b) replace every occurrence of \texttt{old-server.local} with \texttt{api.internal} across the whole file using one \texttt{:\%s} command;
+(c) append a final line \texttt{timeout = 15}, save and quit. List the exact Vim keystrokes you used and verify with \texttt{cat edit-me.txt}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c10e4}{Querying and transforming JSON with jq}
+Set up a richer dataset in \texttt{\textasciitilde/terminal-practice/ch10-ex}:
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch10-ex
+$ cat > services.json <<'EOF'
+{
+  "cluster": "prod-eu",
+  "nodes": [
+    {"name": "web-1", "role": "web", "cpu": 0.42, "healthy": true,  "tags": ["public", "tls"]},
+    {"name": "web-2", "role": "web", "cpu": 0.89, "healthy": true,  "tags": ["public"]},
+    {"name": "db-1",  "role": "db",  "cpu": 0.31, "healthy": false, "tags": ["internal"]},
+    {"name": "job-1", "role": "worker", "cpu": 0.94, "healthy": true, "tags": ["internal"]}
+  ]
+}
+EOF
+\end{lstlisting}
+Write \texttt{jq} commands to:
+(a) print the raw names (no quotes) of all unhealthy nodes (\texttt{.healthy == false});
+(b) print a tab-separated table (\texttt{name}, \texttt{role}, \texttt{cpu}) of all healthy nodes with \texttt{cpu > 0.5};
+(c) produce a new JSON summary object \texttt{\{"cluster": ..., "node\_count": ..., "max\_cpu": ...\}} (hint: \texttt{max} on an array of numbers returns the maximum!);
+(d) pass a shell variable \texttt{want\_tag="public"} safely via \texttt{--arg} to list names of nodes whose \texttt{.tags} array contains \texttt{\$want\_tag} (hint: \texttt{index(\$t)} or \texttt{any(. == \$t)}).
+\end{exercise}
+
+\begin{exercise}{Medium}{c10e5}{Interactive pipelines with fzf}
+In \texttt{\textasciitilde/terminal-practice/ch10-ex}, write (and test interactively, or test with \texttt{--filter} non-interactively):
+(a) a zsh function \texttt{fe} (``fuzzy edit'') that lists project files via \texttt{rg --files}, shows the first 30 lines of each file in an \texttt{fzf --preview} pane, and opens the chosen file in \texttt{\$\{EDITOR:-vim\}} \emph{only} if the user pressed \key{Return} (do not launch Vim with empty arguments if the user pressed \key{Esc}!);
+(b) a zsh function \texttt{fkill} that lists your own processes (\texttt{ps -u "\$USER" -o pid,\%cpu,\%mem,comm}), lets you pick one or more lines in \texttt{fzf -m --header-lines=1}, extracts column 1 (the PID) with \texttt{awk}, and echoes (or sends \texttt{SIGTERM} to) the selected PIDs.
+\end{exercise}
+
+\begin{exercise}{Medium}{c10e6}{tmux multi-pane workflow}
+Practise this full \texttt{tmux} lifecycle (and write down the exact commands and key sequences for each step):
+(a) start a named session \texttt{practice} rooted in \texttt{\textasciitilde/terminal-practice/ch10-ex};
+(b) split the window vertically into left and right panes; in the left pane start \texttt{python3 -m http.server 8321 --bind 127.0.0.1}, and move focus to the right pane;
+(c) in the right pane fetch \texttt{http://127.0.0.1:8321/releases.json} with \texttt{curl -fsS | jq .}, zoom the right pane full-screen to read it, then unzoom;
+(d) detach from \texttt{practice}, verify with \texttt{tmux ls} and \texttt{lsof -i :8321} that the web server is still running while detached, re-attach, stop the server with \key{Ctrl}+\key{C}, and close the session cleanly.
+\end{exercise}
+
+\begin{exercise}{Hard}{c10e7}{Combining curl, jq and Bash strict mode}
+Set up a local mock GitHub-style API inside \texttt{\textasciitilde/terminal-practice/ch10-ex/e7}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch10-ex/e7 && cd ~/terminal-practice/ch10-ex/e7
+$ cat > issues.json <<'EOF'
+[
+  {"number": 101, "state": "open",   "title": "Login crash on Safari", "labels": [{"name": "bug"}, {"name": "p0"}]},
+  {"number": 102, "state": "closed", "title": "Update docs",           "labels": [{"name": "docs"}]},
+  {"number": 103, "state": "open",   "title": "Slow checkout query",   "labels": [{"name": "bug"}, {"name": "perf"}]},
+  {"number": 104, "state": "open",   "title": "Add dark mode",         "labels": [{"name": "feature"}]}
+]
+EOF
+$ python3 -m http.server 8345 --bind 127.0.0.1 >/dev/null 2>&1 &
+\end{lstlisting}
+Write an executable strict-mode Bash script \texttt{open-bugs.sh [LABEL]} that fetches \url{http://127.0.0.1:8345/issues.json} via \texttt{curl -fsS}, filters with \texttt{jq} for issues where \texttt{state == "open"} and whose \texttt{labels[].name} includes \texttt{LABEL} (defaulting to \texttt{"bug"}), and prints formatted lines \texttt{\#101: Login crash on Safari [bug, p0]}. Stop the port \texttt{8345} server afterwards.
+\end{exercise}
+
+\begin{exercise}{Hard}{c10e8}{Real-world scenario: codebase secret \& TODO audit CLI}
+Before open-sourcing a repository, security asks for an automated JSON audit report of (1) leftover \texttt{TODO}/\texttt{FIXME} markers in source code and (2) any accidentally committed secret-looking assignments in dotfiles or config files. Set up a realistic sample project in \texttt{\textasciitilde/terminal-practice/ch10-ex/e8}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch10-ex/e8/repo/{src,config,vendor}
+$ cd ~/terminal-practice/ch10-ex/e8/repo
+$ echo "vendor/" > .gitignore
+$ printf 'API_KEY="sk_live_demo123"\n' > .env.local
+$ printf 'password = "changeme"\nport = 8080\n' > config/app.toml
+$ printf '# FIXME: validate token expiry\ndef verify(): pass\n' > src/auth.py
+$ printf '# TODO: vendor code ignore me\n' > vendor/lib.py
+\end{lstlisting}
+Using \texttt{rg --json} (which emits one JSON event per line!) piped into \texttt{jq}, or clean \texttt{rg} + \texttt{jq -Rn} pipelines inside an executable Bash script \texttt{audit-repo.sh DIR}:
+(a) collect all \texttt{TODO|FIXME} matches in non-ignored files;
+(b) collect all suspicious credential lines matching \texttt{(?i)(api\_key|secret|password|token)\textbackslash s*[:=]} \emph{including} hidden dotfiles (\texttt{--hidden}), while still skipping \texttt{.gitignore}d \texttt{vendor/};
+(c) output a single valid pretty-printed JSON report \texttt{\{"todo\_count": ..., "secret\_hits": [\{"file": ..., "line": ...\}], "pass": false\}} and exit \texttt{1} whenever \texttt{secret\_hits} is non-empty!
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Productivity Tools}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.40\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command / keys} & \textbf{What it does}\\
+\cheatgroup{Homebrew (brew)}
+brew install pkg \textrm{/} --cask app & Install CLI formula / GUI macOS app (never use \texttt{sudo}!)\\
+brew update \&\& brew upgrade & Refresh package catalogue and upgrade outdated packages\\
+brew info pkg \textrm{/} brew doctor & Package details / diagnose setup issues\\
+brew bundle dump & Save installed packages to \texttt{Brewfile}\\
+\cheatgroup{ripgrep (rg)}
+rg -S 'pattern' & Recursive smart-case search (skips \texttt{.gitignore} \& dotfiles)\\
+rg -t py -w 'foo' \textrm{/} rg -g '*.md' 'bar' & Restrict by language type or filename glob\\
+rg --hidden 'KEY' \textrm{/} rg -uu 'TODO' & Include dotfiles / ignore \texttt{.gitignore} \& hidden rules\\
+rg --files & Fast list of non-ignored project files\\
+\cheatgroup{fzf}
+rg --files | fzf --preview 'head -30 \{\}' & Interactive file picker with live preview\\
+source <(fzf --zsh) & Enable \texttt{Ctrl-R} (history), \texttt{Ctrl-T} (files), \texttt{Option-C} (\texttt{cd})\\
+\cheatgroup{jq}
+jq . f.json \textrm{/} jq -r '.tag' f.json & Pretty-print JSON / extract raw unquoted string (\texttt{-r})\\
+jq -r '.[] | select(.ok) | {[}.id,.n{]} | @tsv' & Filter array objects and output TSV rows\\
+jq --arg u "\$USER" '.[] | select(.by==\$u)' & Pass shell variable safely into \texttt{jq}\\
+\cheatgroup{tmux (default prefix: Ctrl-B)}
+tmux new -s name \textrm{/} tmux ls \textrm{/} tmux a -t name & New named session / list sessions / re-attach\\
+Ctrl-B d \textrm{/} Ctrl-B z \textrm{/} Ctrl-B {[} & Detach / zoom pane toggle / scroll mode (\texttt{q} exits)\\
+Ctrl-B \% \textrm{/} Ctrl-B " \textrm{/} Ctrl-B arrows & Split left-right / split top-bottom / switch pane\\
+Ctrl-B c \textrm{/} Ctrl-B n \textrm{/} Ctrl-B p & New window / next window / previous window\\
+\cheatgroup{Vim (Esc returns to Normal mode!)}
+:w \textrm{/} :wq (ZZ) \textrm{/} :q! & Save / save \& quit / quit \emph{discarding} edits!\\
+i a o O \textrm{/} h j k l w b 0 \$ gg G & Enter Insert mode / Normal-mode cursor motions\\
+dd yy p \textrm{/} ciw ci" \textrm{/} u Ctrl-R & Cut line, copy line, paste / change word or quotes / undo, redo\\
+/pat (n/N) \textrm{/} :\%s/old/new/gc & Search forward / replace across file with confirmation\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} Apple silicon Homebrew lives in \texttt{/opt/homebrew}; GNU tools install with a \texttt{g} prefix (\texttt{gsed}, \texttt{ggrep}, \texttt{gfind}).
+\end{cheatsheet}

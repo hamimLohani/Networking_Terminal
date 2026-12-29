@@ -1,0 +1,560 @@
+%% ============================================================
+%% Chapter 7: Networking and remote work (curl, ssh, scp, rsync)
+%% ============================================================
+\chapter{Networking and Remote Work}
+\label{ch:network}
+
+\begin{goalsbox}
+By the end of this chapter you will be able to:
+\begin{itemize}
+  \item check connectivity, DNS and local IP addresses on macOS with \cmd{ping}, \cmd{dig} and \cmd{ipconfig};
+  \item test HTTP APIs, inspect headers, follow redirects and send JSON payloads with \cmd{curl};
+  \item explain public-key authentication, generate Ed25519 SSH keys with \cmd{ssh-keygen}, and configure \texttt{\textasciitilde/.ssh/config} cleanly on macOS;
+  \item log in to remote servers, run one-shot remote commands and forward ports securely with \cmd{ssh};
+  \item copy and synchronise files reliably with \cmd{scp} and \cmd{rsync}, using dry runs (\texttt{-n}) and understanding trailing slashes.
+\end{itemize}
+\end{goalsbox}
+
+%% ------------------------------------------------------------
+\section{Networking concepts for developers}
+
+Modern software lives across machines: your laptop talks to REST APIs over HTTPS, pushes code over SSH to GitHub, connects
+to staging databases through SSH tunnels, and syncs build artefacts to Linux servers. Four core ideas underpin every command in this chapter:
+
+\begin{description}
+  \item[IP addresses and DNS] Every network interface has a numeric IP address (such as IPv4 \texttt{192.168.1.25} on Wi-Fi, or
+    \textbf{\texttt{127.0.0.1}} --- the \emph{loopback} address \texttt{localhost}, which always points back to your own Mac).
+    \textbf{DNS} (Domain Name System) translates human names like \texttt{api.github.com} into IP addresses.
+  \item[Ports] One machine runs many network services at once; a \textbf{port number} (\texttt{1}--\texttt{65535}) identifies which
+    program receives the connection. Common ports: \texttt{22} (SSH/SCP), \texttt{80} (HTTP), \texttt{443} (HTTPS), \texttt{5432} (PostgreSQL),
+    and \texttt{3000}/\texttt{8000}/\texttt{8080} (local development servers).
+  \item[HTTP requests and status codes] Web clients send a \textbf{method} (\texttt{GET} to read, \texttt{POST} to create,
+    \texttt{PUT}/\texttt{PATCH} to update, \texttt{DELETE} to remove), \textbf{headers} (metadata like \texttt{Content-Type: application/json}),
+    and an optional \textbf{body}. Servers reply with a three-digit status: \texttt{2xx} success (\texttt{200 OK}), \texttt{3xx} redirect
+    (\texttt{301}/\texttt{302}), \texttt{4xx} client error (\texttt{401 Unauthorized}, \texttt{404 Not Found}), or \texttt{5xx} server bug (\texttt{500}).
+  \item[SSH public-key authentication] Instead of typing passwords that can be phished or brute-forced, you generate a matched
+    cryptographic \textbf{key pair}: a \emph{private key} (stays on your Mac, permissions \texttt{600}, optionally protected by a passphrase
+    stored in the macOS Keychain) and a \emph{public key} (\texttt{.pub}, safe to paste onto GitHub or into a server's \texttt{\textasciitilde/.ssh/authorized\_keys}).
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Practice setup for this chapter}
+
+\begin{setupbox}[Practice setup: Chapter 7]
+All worked examples run safely on your own Mac using \texttt{localhost} and practice directories --- no external server required.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07/{site,ssh-demo,webapp/src,backup}
+$ cd ~/terminal-practice/ch07
+$ echo '<h1>Local Practice Server</h1>' > site/index.html
+$ echo '{"service":"orders","ok":true,"version":"1.4.0"}' > site/health.json
+$ echo 'console.log("v1");' > webapp/src/app.js
+$ echo 'node_modules_placeholder' > webapp/cache.tmp
+\end{lstlisting}
+\end{setupbox}
+
+%% ------------------------------------------------------------
+\section{Quick network checks on macOS: \texttt{ping}, \texttt{dig} and \texttt{ipconfig}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ping -c count host
+dig [+short] domain [record-type]
+ipconfig getifaddr en0                # macOS: print your Wi-Fi IPv4 address
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+ping -c 3 & Send 3 echo packets and stop (without \texttt{-c}, \texttt{ping} runs until \key{Ctrl}+\key{C}).\\
+dig +short & Print only the resolved IP or DNS answer without verbose headers.\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ ping -c 2 127.0.0.1
+PING 127.0.0.1 (127.0.0.1): 56 data bytes
+64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.052 ms
+64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.081 ms
+
+--- 127.0.0.1 ping statistics ---
+2 packets transmitted, 2 packets received, 0.0% packet loss
+$ dig +short example.com
+93.184.215.14
+$ ipconfig getifaddr en0
+192.168.1.42
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--7] Sends two ICMP echo requests to \texttt{127.0.0.1} (your own Mac) to confirm the local TCP/IP stack works, showing round-trip times under 0.1\,ms. (Note: some cloud firewalls block \texttt{ping} even when HTTPS works.)
+  \item[8--9] Queries DNS for \texttt{example.com} (requires internet access; prints only the IP thanks to \texttt{+short}).
+  \item[10--11] Prints the local LAN IP address of \texttt{en0} (Wi-Fi on MacBooks; empty if Wi-Fi is off).
+\end{itemize}
+
+\begin{macbox}
+Linux tutorials check IP addresses with \texttt{ip addr} (\texttt{ip a}) or \texttt{hostname -I}; neither exists on macOS.
+On macOS use \texttt{ipconfig getifaddr en0} for Wi-Fi, \texttt{ifconfig} for full interface details, or \texttt{networksetup -listallhardwareports}
+to see which \texttt{en*} interface corresponds to Wi-Fi or USB Ethernet. Note also that macOS apps use the system DNS resolver cache
+(inspected with \texttt{scutil --dns}), whereas \texttt{dig} queries DNS servers directly.
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Talking HTTP from the terminal: \texttt{curl}}
+
+\texttt{curl} transfers data to or from URLs and is every backend and frontend engineer's favourite tool for testing APIs.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+curl [options] URL
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-i / -I & Include HTTP response headers above the body (\texttt{-i}) / fetch headers \emph{only} via \texttt{HEAD} (\texttt{-I}).\\
+-L & Follow \texttt{301}/\texttt{302} redirects automatically (by default \texttt{curl} stops at the redirect!).\\
+-sS & Silent progress bar (\texttt{-s}), but still print real errors (\texttt{-S}). Essential in pipelines.\\
+-f & Fail with exit code \texttt{22} on HTTP \texttt{4xx}/\texttt{5xx} errors (without \texttt{-f}, \texttt{curl} exits \texttt{0} even on a \texttt{404}!).\\
+-o FILE / -O & Save response body to \texttt{FILE} / save using the remote URL's filename.\\
+-X METHOD & Set HTTP method (\texttt{POST}, \texttt{PUT}, \texttt{DELETE}; \texttt{-d} implies \texttt{POST} automatically).\\
+-H 'K: V' & Send a request header, e.g. \texttt{-H 'Authorization: Bearer TOKEN'}.\\
+-d DATA & Send request body (\texttt{'\{"a":1\}'} or \texttt{@file.json} to read from a file).\\
+--json DATA & Shorthand (curl 7.82+, included on recent macOS) setting \texttt{POST}, JSON \texttt{Content-Type}/\texttt{Accept} headers and body.\\
+-v & Verbose: print TLS handshake, outgoing request headers (\texttt{>}) and incoming response headers (\texttt{<}).\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: never pipe untrusted URLs straight into a shell]
+Many websites tell you to install software with \texttt{curl -fsSL https://... | sh}. That executes arbitrary remote code immediately without
+letting you inspect it (and if the download drops mid-way without careful script structure, a half-finished command can run!). Download first
+with \texttt{curl -fsSLo install.sh https://...}, read \texttt{less install.sh}, and only then run it if you trust it.
+\end{warningbox}
+
+\cmdpart{Worked example (local practice server)}
+\begin{lstlisting}[style=numbered]
+$ python3 -m http.server 8123 --directory site >/dev/null 2>&1 &
+[1] 50120
+$ curl -sS http://127.0.0.1:8123/health.json
+{"service":"orders","ok":true,"version":"1.4.0"}
+$ curl -i -sS http://127.0.0.1:8123/health.json
+HTTP/1.0 200 OK
+Server: SimpleHTTP/0.6 Python/3.12.2
+Date: Tue, 29 Dec 2026 13:05:00 GMT
+Content-type: application/json
+Content-Length: 49
+
+{"service":"orders","ok":true,"version":"1.4.0"}
+$ curl -sS -f http://127.0.0.1:8123/missing.json
+curl: (22) The requested URL returned error: 404
+$ echo $?
+22
+$ curl -sS -o downloaded-health.json http://127.0.0.1:8123/health.json
+$ kill 50120
+[1]  + terminated  python3 -m http.server 8123 --directory site > /dev/null 2>&1
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Starts a temporary local web server serving \texttt{site/} on port \texttt{8123} in the background.
+  \item[3--4] Fetches \texttt{health.json} cleanly; \texttt{-sS} hides the download progress meter so only the JSON body prints.
+        (Remember in zsh: always single-quote URLs containing \texttt{?} or \texttt{\&}, e.g. \texttt{curl 'http://.../items?page=2\&limit=5'}, so zsh does not treat \texttt{?} as a filename glob or \texttt{\&} as backgrounding!)
+  \item[5--12] \texttt{-i} reveals the HTTP status line (\texttt{200 OK}) and response headers above the blank line separating headers from body.
+  \item[13--16] Because of \texttt{-f}, a \texttt{404} sets exit code \texttt{22} instead of quietly printing an HTML error page and exiting \texttt{0}.
+  \item[17] Saves the body directly to \texttt{downloaded-health.json}. To send a JSON \texttt{POST} to a real API, you write:
+        \lstinline|curl -sS -X POST -H 'Content-Type: application/json' -d '{"qty":2}' 'https://api.example.com/orders'|.
+  \item[18--19] Stops the practice server cleanly.
+\end{itemize}
+
+%% ------------------------------------------------------------
+\section{Secure remote login and tunnels: \texttt{ssh-keygen} and \texttt{ssh}}
+
+\subsection{\texttt{ssh-keygen} and \texttt{\textasciitilde/.ssh/config}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ssh-keygen -t ed25519 -C "comment" [-f keyfile]
+ssh-copy-id [-i keyfile.pub] user@host
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-t ed25519 & Modern, fast, compact elliptic-curve key type (preferred over legacy \texttt{rsa}).\\
+-C "text" & Helpful label at the end of the public key (e.g. \texttt{"student@macbook-2026"}).\\
+-f PATH & Write private key to \texttt{PATH} and public key to \texttt{PATH.pub} (default: \texttt{\textasciitilde/.ssh/id\_ed25519}).\\
+\end{optiontable}
+
+\cmdpart{Worked example (inside \texttt{ssh-demo/}, leaving your real \texttt{\textasciitilde/.ssh} untouched)}
+\begin{lstlisting}[style=numbered]
+$ ssh-keygen -t ed25519 -C "practice@mac" -f ssh-demo/id_ed25519 -N ""
+Generating public/private ed25519 key pair.
+Your identification has been saved in ssh-demo/id_ed25519
+Your public key has been saved in ssh-demo/id_ed25519.pub
+The key fingerprint is:
+SHA256:k9xP2vL8mQ1rT4wY7zB0cF3hJ6nM9pS2vX5zA8dE1gI practice@mac
+$ ls -l ssh-demo
+total 16
+-rw-------  1 student  staff  411 Dec 29 19:15 id_ed25519
+-rw-r--r--  1 student  staff   95 Dec 29 19:15 id_ed25519.pub
+$ cat ssh-demo/id_ed25519.pub
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJb8x...demo...key practice@mac
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Creates a practice key pair inside \texttt{ssh-demo/}. Here \texttt{-N ""} sets an empty passphrase for testing; for your real key
+        (\texttt{ssh-keygen -t ed25519 -C "you@email.com"}), omit \texttt{-f} and \texttt{-N} and type a strong passphrase when prompted!
+  \item[7--10] Notice the permissions \texttt{ssh-keygen} chose automatically: \textbf{\texttt{600}} (\texttt{-rw-------}) on the private key \texttt{id\_ed25519}
+        (never share or print this file!), and \textbf{\texttt{644}} on \texttt{id\_ed25519.pub}.
+  \item[11--12] The one-line public key is what you copy (\texttt{pbcopy < \textasciitilde/.ssh/id\_ed25519.pub}) into GitHub's SSH settings or install onto a Linux VM via \texttt{ssh-copy-id deploy@203.0.113.10}.
+\end{itemize}
+
+\subsection{\texttt{ssh} and \texttt{\textasciitilde/.ssh/config}}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+ssh [-p port] [-i keyfile] user@host [remote-command]
+ssh -L local_port:target_host:target_port user@bastion
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-p PORT & Connect to a non-default SSH port (lowercase \texttt{-p}!).\\
+-i KEY & Use a specific private key file.\\
+-L L:H:R & Local port forwarding: connections to \texttt{localhost:L} on your Mac tunnel securely through \texttt{user@bastion} to \texttt{H:R}.\\
+-N & With \texttt{-L}: keep the tunnel open without starting an interactive remote shell.\\
+-v & Verbose connection trace --- the first thing to run when SSH authentication fails!\\
+\end{optiontable}
+
+\cmdpart{Worked example: \texttt{\textasciitilde/.ssh/config} and commands}
+Instead of typing \texttt{ssh -i \textasciitilde/.ssh/id\_ed25519 -p 2222 deploy@203.0.113.10} every day, define aliases in \texttt{\textasciitilde/.ssh/config}
+(we write a sample file inside \texttt{ssh-demo/config} here):
+\begin{lstlisting}[style=script]
+# Sample ~/.ssh/config for macOS
+IgnoreUnknown UseKeychain
+Host *
+    AddKeysToAgent yes
+    UseKeychain yes
+    IdentityFile ~/.ssh/id_ed25519
+
+Host staging
+    HostName 203.0.113.10
+    User deploy
+    Port 2222
+\end{lstlisting}
+With that file in \texttt{\textasciitilde/.ssh/config} (\texttt{chmod 600 \textasciitilde/.ssh/config}), daily work becomes:
+\begin{lstlisting}[style=numbered]
+$ ssh staging
+deploy@staging:~$ logout
+$ ssh staging 'uname -sr && df -h /'
+Linux 6.8.0-51-generic
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        40G   12G   26G  32% /
+$ ssh -N -L 5433:localhost:5432 staging
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[Config 2--6] \texttt{AddKeysToAgent yes} and \texttt{UseKeychain yes} tell macOS's OpenSSH to store your key passphrase in the Apple Keychain
+        (after you run \texttt{ssh-add --apple-use-keychain \textasciitilde/.ssh/id\_ed25519} once) so you unlock it automatically on login.
+  \item[1--2] \texttt{ssh staging} expands host, user, port and key from the config block. On your \emph{first} connection to a server, SSH displays the server's
+        host key fingerprint and asks if you trust it, recording it in \texttt{\textasciitilde/.ssh/known\_hosts}.
+  \item[3--6] Passing a quoted command runs it on the remote server, streams its \texttt{stdout} back to your Mac (you can even pipe it into local tools!), and disconnects immediately.
+  \item[7] Forwards local port \texttt{5433} on your Mac through \texttt{staging} to \texttt{localhost:5432} on \texttt{staging}, so a local database GUI or \texttt{psql -h localhost -p 5433} connects securely without exposing port \texttt{5432} to the internet. (\key{Ctrl}+\key{C} closes the tunnel.)
+\end{itemize}
+
+\begin{macbox}
+\texttt{UseKeychain yes} and \texttt{ssh-add --apple-use-keychain} are Apple-specific extensions to OpenSSH on macOS (older macOS releases spelled the flag \texttt{ssh-add -K}).
+If you sync your \texttt{\textasciitilde/.ssh/config} dotfiles to a Linux machine, Linux OpenSSH aborts with \texttt{Bad configuration option: usekeychain} unless you put
+\texttt{IgnoreUnknown UseKeychain} above \texttt{Host *} as shown on line 2!
+\end{macbox}
+
+%% ------------------------------------------------------------
+\section{Copying and syncing files: \texttt{scp} and \texttt{rsync}}
+
+\subsection{\texttt{scp} --- quick one-off remote copies}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+scp [-P port] [-r] local_file user@host:remote_path
+scp [-P port] [-r] user@host:remote_path local_path
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-P PORT & Remote SSH port (\textbf{capital \texttt{-P}}, unlike \texttt{ssh -p}!).\\
+-r & Copy directories recursively.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{scp} overwrites destination files silently]
+Like \texttt{cp}, \texttt{scp} overwrites matching files on the destination without confirmation. Double-check source and destination order before pressing Return.
+\end{warningbox}
+
+\cmdpart{Worked example (using a config alias)}
+\begin{lstlisting}[style=numbered]
+$ scp site/health.json staging:/tmp/health.json
+health.json                                   100%   49     5.2KB/s   00:00
+$ scp staging:/var/log/app/summary.txt ./
+summary.txt                                   100%  412    31.0KB/s   00:00
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Uploads local \texttt{site/health.json} to \texttt{/tmp/health.json} on \texttt{staging} (honouring \texttt{\textasciitilde/.ssh/config} automatically).
+  \item[3--4] Downloads a remote file into the current local directory (\texttt{./}).
+\end{itemize}
+
+\subsection{\texttt{rsync} --- smart local and remote synchronisation}
+
+For directories, backups and deployments, \textbf{\texttt{rsync} is vastly better than \texttt{scp}}: it compares file sizes and timestamps (and block checksums over networks)
+so only \emph{changed bytes} travel across the wire, supports \texttt{--exclude} filters, and offers \textbf{dry runs} (\texttt{-n}). It works both locally between folders and over SSH (\texttt{user@host:path}).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+rsync -av [-n] [--delete] [--exclude='pat'] source/ destination/
+rsync -avz [-n] -e 'ssh -p 2222' source/ user@host:/var/www/app/
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-a & Archive mode: recursive, preserves symlinks, permissions and modification times (almost always use \texttt{-a}).\\
+-v & Verbose: list every transferred or deleted file.\\
+-z & Compress file data during network transfer.\\
+-n \textrm{or} --dry-run & \textbf{Simulate only}: show exactly what \emph{would} be copied or deleted without touching disk!\\
+--exclude='PAT' & Skip files or folders matching \texttt{PAT} (e.g. \texttt{--exclude='.git'}, \texttt{--exclude='*.tmp'}).\\
+--delete & Delete files in \texttt{destination} that no longer exist in \texttt{source}. \textbf{Dangerous without \texttt{-n} first!}\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{rsync --delete} and trailing slashes]
+Two rules prevent \texttt{rsync} disasters:
+\begin{enumerate}
+  \item \textbf{Trailing slash on \texttt{source} matters:} \texttt{rsync -av webapp/ backup/} syncs the \emph{contents} of \texttt{webapp} into \texttt{backup/};
+        omitting the slash (\texttt{rsync -av webapp backup/}) creates an extra subfolder \texttt{backup/webapp/}.
+  \item \textbf{Always run \texttt{-avn --delete} before \texttt{-av --delete}:} if \texttt{source/} is accidentally empty or the wrong directory, \texttt{--delete}
+        wipes \emph{everything} inside \texttt{destination/} to match! Preview with \texttt{-n} every single time.
+\end{enumerate}
+\end{warningbox}
+
+\cmdpart{Worked example (100\% local in \texttt{ch07})}
+\begin{lstlisting}[style=numbered]
+$ rsync -avn --exclude='*.tmp' webapp/ backup/
+building file list ... done
+./
+src/
+src/app.js
+
+sent 132 bytes  received 32 bytes  328.00 bytes/sec
+total size is 19  speedup is 0.12 (DRY RUN)
+$ ls backup
+$ rsync -av --exclude='*.tmp' webapp/ backup/
+building file list ... done
+./
+src/
+src/app.js
+
+sent 185 bytes  received 54 bytes  478.00 bytes/sec
+total size is 19  speedup is 0.08
+$ rsync -av --exclude='*.tmp' webapp/ backup/
+building file list ... done
+
+sent 93 bytes  received 20 bytes  226.00 bytes/sec
+total size is 19  speedup is 0.17
+$ touch backup/obsolete.js
+$ rsync -avn --delete --exclude='*.tmp' webapp/ backup/
+building file list ... done
+deleting obsolete.js
+./
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--9] \texttt{-avn} performs a dry run (note \texttt{(DRY RUN)} on line 8), excluding \texttt{cache.tmp}. Line 9 confirms \texttt{backup} is still completely empty!
+  \item[10--17] Removing \texttt{-n} performs the real sync of \texttt{webapp/}'s contents into \texttt{backup/}.
+  \item[18--22] Running the exact same \texttt{rsync} a second time transfers \textbf{zero files} because nothing changed!
+  \item[23--27] Creates \texttt{backup/obsolete.js} and previews \texttt{--delete} safely with \texttt{-n}: \texttt{rsync} reports \texttt{deleting obsolete.js} without deleting it yet.
+\end{itemize}
+
+\begin{checkbox}
+Apple replaced the old GPLv2 \texttt{rsync} 2.6.9 in recent macOS releases with \texttt{openrsync} (\texttt{rsync --version} shows \texttt{openrsync: protocol version 29}).
+Core flags (\texttt{-a}, \texttt{-v}, \texttt{-z}, \texttt{-n}, \texttt{--delete}, \texttt{--exclude}, \texttt{-e}) work on both, whereas newer GNU \texttt{rsync} 3.x flags such as
+\texttt{--info=progress2} or \texttt{--mkpath} are rejected by \texttt{/usr/bin/rsync}. Install \texttt{brew install rsync} (Chapter~\ref{ch:productivity}) if you need rsync 3.x features.
+\end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Common mistakes and how to fix them}
+
+\begin{description}
+  \item[Unquoted URLs with \texttt{?} or \texttt{\&} in zsh.] \texttt{curl https://example.com/search?q=mac\&page=1} fails with \texttt{zsh: no matches found} (because of \texttt{?}) or backgrounds the first half at \texttt{\&}!
+    \emph{Fix:} always single-quote URLs: \texttt{curl 'https://example.com/search?q=mac\&page=1'}.
+  \item[\texttt{curl} printing nothing on a redirected URL.] Shortened or \texttt{http://} URLs often return \texttt{301 Moved Permanently} with an empty body.
+    \emph{Fix:} add \texttt{-L} to follow redirects (\texttt{curl -fsSL 'URL'}).
+  \item[Mixing up \texttt{ssh -p} and \texttt{scp -P}.] \texttt{scp -p} means ``preserve timestamps'', not port!
+    \emph{Fix:} \texttt{ssh -p 2222}, \texttt{scp -P 2222} --- or put \texttt{Port 2222} in \texttt{\textasciitilde/.ssh/config} once and forget both flags.
+  \item[\texttt{WARNING: UNPROTECTED PRIVATE KEY FILE!}] OpenSSH rejects keys readable by group or others.
+    \emph{Fix:} \texttt{chmod 700 \textasciitilde/.ssh \&\& chmod 600 \textasciitilde/.ssh/id\_ed25519 \textasciitilde/.ssh/config}.
+  \item[Extra nested directory from \texttt{rsync}.] \texttt{rsync -av build dist/} creates \texttt{dist/build/}.
+    \emph{Fix:} add the trailing slash on the source when syncing contents: \texttt{rsync -av build/ dist/}.
+\end{description}
+
+%% ------------------------------------------------------------
+\section{Exercises}
+
+\begin{setupbox}[Setup for all Chapter 7 exercises]
+Every exercise runs locally on your Mac inside \texttt{\textasciitilde/terminal-practice/ch07-ex}.
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex
+$ cd ~/terminal-practice/ch07-ex
+\end{lstlisting}
+\end{setupbox}
+
+\begin{exercise}{Easy}{c7e1}{Local network orientation}
+In \texttt{\textasciitilde/terminal-practice/ch07-ex}:
+(a) ping \texttt{127.0.0.1} exactly 3 times and stop automatically;
+(b) check your Mac's Wi-Fi IPv4 address with a single macOS command, and state what Linux tutorial command it replaces;
+(c) if you have an internet connection, print \emph{only} the IPv4 address(es) of \texttt{github.com} using \texttt{dig}.
+\end{exercise}
+
+\begin{exercise}{Easy}{c7e2}{Inspecting HTTP with curl}
+Set up a local practice web folder and background server:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e2 && cd ~/terminal-practice/ch07-ex/e2
+$ echo '{"status":"healthy","items":[1,2,3]}' > api.json
+$ python3 -m http.server 8190 >/dev/null 2>&1 &
+\end{lstlisting}
+Using \texttt{curl} against \texttt{http://127.0.0.1:8190/api.json}:
+(a) fetch \emph{only} the HTTP response headers (no body);
+(b) download \texttt{api.json} quietly into \texttt{saved.json} while still showing errors if any occur;
+(c) demonstrate the exit code difference between \texttt{curl -sS .../nope.json} and \texttt{curl -fsS .../nope.json}.
+Stop the background server on port \texttt{8190} cleanly when finished!
+\end{exercise}
+
+\begin{exercise}{Easy}{c7e3}{Practice SSH key pair and permissions}
+Inside \texttt{\textasciitilde/terminal-practice/ch07-ex/e3} (\texttt{mkdir -p ~/terminal-practice/ch07-ex/e3 \&\& cd ~/terminal-practice/ch07-ex/e3}):
+(a) generate a practice Ed25519 key pair stored at \texttt{./deploy\_key} (never overwrite \texttt{\textasciitilde/.ssh}!) with comment \texttt{"deploy@course"} and an empty passphrase;
+(b) check the octal permissions of \texttt{deploy\_key} and \texttt{deploy\_key.pub} with \texttt{stat};
+(c) print the key's SHA256 fingerprint from \texttt{deploy\_key.pub} using \texttt{ssh-keygen -lf deploy\_key.pub}.
+\end{exercise}
+
+\begin{exercise}{Medium}{c7e4}{Portable macOS + Linux SSH config}
+Inside \texttt{\textasciitilde/terminal-practice/\allowbreak ch07-ex/e4} (\texttt{mkdir -p e4 \&\& cd e4}), write a file \texttt{ssh\_config\_sample} (with \texttt{600} permissions) that:
+(a) enables Apple Keychain passphrase storage on macOS \emph{without} breaking if copied to an Ubuntu workstation;
+(b) defines an alias \texttt{prod-api} for host \texttt{198.51.100.24}, user \texttt{ubuntu}, port \texttt{22022}, identity file \texttt{\textasciitilde/.ssh/prod\_ed25519};
+(c) write down the exact \texttt{ssh} command to forward local port \texttt{15432} to \texttt{db.internal:5432} through \texttt{prod-api} without opening a remote shell, and the exact \texttt{scp} command to upload \texttt{release.tar.gz} to \texttt{/tmp/} on \texttt{prod-api} \emph{both} with and without the config alias.
+\end{exercise}
+
+\begin{exercise}{Medium}{c7e5}{Trailing slashes and exclusions with rsync}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e5/project/{src,dist,.git}
+$ mkdir -p ~/terminal-practice/ch07-ex/e5/out-a ~/terminal-practice/ch07-ex/e5/out-b
+$ cd ~/terminal-practice/ch07-ex/e5
+$ echo "code" > project/src/main.ts
+$ echo "bundle" > project/dist/app.js
+$ echo "gitdata" > project/.git/HEAD
+$ touch project/.DS_Store
+\end{lstlisting}
+(a) Run \texttt{rsync -av project out-a/} (no trailing slash on \texttt{project}) and \texttt{rsync -av project/ out-b/} (trailing slash on \texttt{project}), then compare \texttt{find out-a out-b} and explain the difference.
+(b) Create \texttt{clean-deploy/} and sync the \emph{contents} of \texttt{project/} into it while excluding \texttt{.git} and \texttt{.DS\_Store}, previewing with \texttt{-n} first.
+\end{exercise}
+
+\begin{exercise}{Medium}{c7e6}{Safe mirroring with \texttt{rsync --delete}}
+Continuing in \texttt{\textasciitilde/terminal-practice/ch07-ex/e5}:
+(a) add \texttt{project/src/helper.ts} and remove \texttt{project/dist/app.js}, while creating an accidental file \texttt{clean-deploy/stale.txt};
+(b) run a plain \texttt{rsync -av --exclude='.git' --exclude='.DS\_Store' project/ clean-deploy/} and check whether \texttt{app.js} and \texttt{stale.txt} still exist in \texttt{clean-deploy/};
+(c) preview a full mirror with \texttt{--delete} using \texttt{-n}, verify the exact deletion list, and then execute the mirror so \texttt{clean-deploy/} matches \texttt{project/} (minus exclusions).
+\end{exercise}
+
+\begin{exercise}{Hard}{c7e7}{Testing a custom HTTP echo server with curl}
+Create a tiny local Python HTTP server inside \texttt{\textasciitilde/terminal-practice/ch07-ex/e7} that echoes back request method, headers and JSON body:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e7 && cd ~/terminal-practice/ch07-ex/e7
+$ cat > echo_server.py <<'EOF'
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/old":
+            self.send_response(302)
+            self.send_header("Location", "/new?ok=1")
+            self.end_headers()
+            return
+        body = json.dumps({"method": "GET", "path": self.path}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body + b"\n")
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(n).decode()
+        out = json.dumps({
+            "method": "POST",
+            "auth": self.headers.get("Authorization"),
+            "received": raw
+        }).encode()
+        self.send_response(201)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(out + b"\n")
+    def log_message(self, *args):
+        pass
+
+HTTPServer(("127.0.0.1", 8199), Handler).serve_forever()
+EOF
+$ python3 echo_server.py &
+\end{lstlisting}
+Write \texttt{curl} commands against \texttt{http://127.0.0.1:8199} to:
+(a) request \texttt{/old} \emph{without} \texttt{-L} (inspecting headers with \texttt{-i}) and then \emph{with} \texttt{-L};
+(b) request \texttt{/search?tag=cli\&limit=3} safely in zsh so \texttt{?} and \texttt{\&} do not break;
+(c) send a \texttt{POST} to \texttt{/orders} with header \texttt{Authorization: Bearer secret-123} and JSON body \texttt{\{"sku":"BOOK-1","qty":2\}}, verifying the \texttt{201} status header and echoed JSON. Stop \texttt{echo\_server.py} cleanly afterwards!
+\end{exercise}
+
+\begin{exercise}{Hard}{c7e8}{Real-world scenario: zero-surprise static release \& health check}
+Simulate releasing a static frontend build to a staging directory and verifying it over HTTP before declaring success. Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch07-ex/e8/{build,staging-www}
+$ cd ~/terminal-practice/ch07-ex/e8
+$ echo '<html>v2.0</html>' > build/index.html
+$ echo '{"release":"2.0.0","ready":true}' > build/version.json
+$ echo 'source-map-debug' > build/app.js.map
+$ echo '<html>v1.0</html>' > staging-www/index.html
+$ echo 'old-asset' > staging-www/legacy.css
+$ python3 -m http.server 8205 --directory staging-www >/dev/null 2>&1 &
+\end{lstlisting}
+Carry out the release workflow:
+(a) dry-run an \texttt{rsync} that mirrors \texttt{build/} into \texttt{staging-www/}, deletes removed v1 files (\texttt{legacy.css}), and excludes \texttt{*.map} source maps;
+(b) execute the real \texttt{rsync} after reviewing the dry run;
+(c) write a chained health-check command using \texttt{curl -fsS} and \texttt{grep -q} against \texttt{http://127.0.0.1:8205/version.json} that verifies \texttt{"release":"2.0.0"} is served and prints \texttt{RELEASE 2.0.0 VERIFIED} (or \texttt{ROLLBACK NEEDED} on any HTTP/content failure), plus confirm \texttt{/app.js.map} returns HTTP 404 (\texttt{curl -fsS} fails). Stop the port \texttt{8205} server when done.
+\end{exercise}
+
+%% ------------------------------------------------------------
+\begin{cheatsheet}{Networking and Remote Work}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
+\toprule
+\normalfont\textbf{Command} & \textbf{What it does}\\
+\cheatgroup{Diagnostics (macOS)}
+ping -c 3 host & Send 3 ICMP echo requests and stop\\
+dig +short example.com & Resolve domain name to IP address\\
+ipconfig getifaddr en0 & Print Mac Wi-Fi IPv4 address (replaces Linux \texttt{ip a})\\
+lsof -iTCP -sTCP:LISTEN -P -n & List all local listening TCP ports and PIDs\\
+\cheatgroup{curl (quote URLs with ? or \& in zsh!)}
+curl -fsSL 'https://...' & Silent+errors, fail on 4xx/5xx, follow redirects\\
+curl -i 'URL' \textrm{/} curl -I 'URL' & Include response headers / fetch headers only (\texttt{HEAD})\\
+curl -fsSLo out.json 'URL' & Download URL safely to \texttt{out.json}\\
+curl -X POST -H 'Content-Type: application/json' -d '\{"a":1\}' 'URL' & Send JSON \texttt{POST} request (\texttt{-d @f.json} reads file)\\
+curl -H 'Authorization: Bearer TOK' 'URL' & Send bearer authentication token\\
+curl -v 'URL' & Verbose TLS + request (\texttt{>}) + response (\texttt{<}) debug\\
+\cheatgroup{SSH keys and ssh}
+ssh-keygen -t ed25519 -C "you@mac" & Generate modern Ed25519 key pair in \texttt{\textasciitilde/.ssh/}\\
+ssh-add --apple-use-keychain & Save SSH key passphrase in macOS Keychain\\
+ssh-copy-id user@host & Install your \texttt{.pub} key onto remote server\\
+ssh -p 2222 user@host & Interactive remote login on port 2222 (lowercase \texttt{-p})\\
+ssh host 'df -h \&\& uptime' & Run command remotely and stream stdout back\\
+ssh -N -L 5433:localhost:5432 host & Tunnel local port 5433 to remote port 5432\\
+\cheatgroup{scp and rsync}
+scp -P 2222 f.txt user@host:/tmp/ & Copy file over SSH on port 2222 (\textbf{capital \texttt{-P}}!)\\
+rsync -avn src/ dst/ & \textbf{Dry run}: preview syncing \emph{contents} of \texttt{src/} into \texttt{dst/}\\
+rsync -avz --exclude='.git' src/ host:app/ & Compressed remote sync over SSH, skipping \texttt{.git}\\
+rsync -avn --delete src/ dst/ & Preview full mirror including deletions (always \texttt{-n} first!)\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{macOS:} put \texttt{IgnoreUnknown UseKeychain} above \texttt{UseKeychain yes} in \texttt{\textasciitilde/.ssh/config}; quote URLs in zsh; check \texttt{/usr/bin/rsync} (\texttt{openrsync}) vs Homebrew \texttt{rsync}.
+\end{cheatsheet}

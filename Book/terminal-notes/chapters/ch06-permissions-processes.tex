@@ -10,9 +10,9 @@ By the end of this chapter you will be able to:
   \item read every character of an \texttt{ls -l} permission string, including macOS \texttt{@} and \texttt{+} markers;
   \item explain how \texttt{r}, \texttt{w} and \texttt{x} behave differently on files versus directories;
   \item set permissions safely in both symbolic (\texttt{u+x}, \texttt{u=rwX,go=}) and octal (\texttt{755}, \texttt{644}, \texttt{600}) notation with \cmd{chmod};
-  \item check user and group identity with \cmd{id} and \cmd{groups}, understand \cmd{umask}, and use \cmd{sudo} responsibly;
+  \item check user, group and active login sessions with \cmd{id}, \cmd{groups} and \cmd{who}, understand \cmd{umask}, and switch users or passwords responsibly (\cmd{sudo}, \cmd{su}, \cmd{passwd});
   \item inspect running processes and port usage on macOS with \cmd{ps}, \cmd{top}, \cmd{pgrep} and \cmd{lsof};
-  \item manage foreground and background jobs (\texttt{\&}, \key{Ctrl}+\key{Z}, \cmd{jobs}, \cmd{fg}, \cmd{bg}) and stop processes cleanly with \cmd{kill}.
+  \item manage foreground and background jobs (\texttt{\&}, \key{Ctrl}+\key{Z}, \cmd{jobs}, \cmd{fg}, \cmd{bg}), stop processes cleanly with \cmd{kill} and \cmd{killall}, and run persistent or scheduled tasks with \cmd{nohup} and \cmd{crontab}.
 \end{itemize}
 \end{goalsbox}
 
@@ -102,31 +102,25 @@ $ echo "Public readme" > readme.txt
 \end{setupbox}
 
 %% ------------------------------------------------------------
-\section{Identity, \texttt{umask} and \texttt{sudo}}
+\section{Identity, logins, \texttt{umask} and switching users}
 
-\subsection{\texttt{id}, \texttt{groups}, \texttt{umask} and \texttt{sudo}}
+\subsection{\texttt{id}, \texttt{groups}, \texttt{who} and \texttt{umask}}
 
 \cmdpart{Syntax}
 \begin{lstlisting}
 id [username]
 groups [username]
+who [-aH] / who am i
 umask [-S] [mask]
-sudo command [args ...]
 \end{lstlisting}
 
 \cmdpart{Key options}
 \begin{optiontable}
 id -un / id -u & Print only the effective user name / numeric UID.\\
-umask -S & Show the default creation permissions symbolically instead of as an octal subtraction mask.\\
-sudo -k & Forget your cached \texttt{sudo} password immediately.\\
-sudo -l & List what commands your account is allowed to run via \texttt{sudo}.\\
+who / who -aH & List every active login/terminal session / include headers, idle times, terminal PIDs and last boot time.\\
+who am i & Show the original user and terminal device (\texttt{ttys00x}) of \emph{this} tab (unlike \texttt{whoami}, which shows effective user).\\
+umask -S & Show default creation permissions symbolically instead of as an octal subtraction mask.\\
 \end{optiontable}
-
-\begin{warningbox}[Warning: think twice before running \texttt{sudo}]
-\texttt{sudo} (``superuser do'') runs a command as \texttt{root}. A typo with \texttt{sudo rm} or \texttt{sudo chown} can ruin permissions across
-your home directory or break installed tools. Never use \texttt{sudo} just because a normal command gave ``Permission denied'' inside your own
-project --- find out \emph{why} permission was denied instead! And \textbf{never} run \texttt{sudo brew ...} (Homebrew refuses and warns you).
-\end{warningbox}
 
 \cmdpart{Worked example}
 \begin{lstlisting}[style=numbered]
@@ -136,6 +130,13 @@ $ id -u
 501
 $ groups
 staff everyone localaccounts admin com.apple.sharepoint.group.1
+$ who
+student  console  Dec 29 08:55
+student  ttys000  Dec 29 18:02
+student  ttys001  Dec 29 19:00
+$ who -aH am i
+USER     LINE     WHEN         IDLE          PID COMMENT
+student  ttys001  Dec 29 19:00   .         47900
 $ umask
 022
 $ umask -S
@@ -146,14 +147,64 @@ u=rwx,g=rx,o=rx
 \begin{itemize}
   \item[1--4] Confirms your login name and numeric UID (\texttt{501} is the first administrator user created during macOS setup).
   \item[5--6] Lists the groups you belong to; membership in \texttt{admin} is what grants permission to use \texttt{sudo} on macOS.
-  \item[7--10] \texttt{umask 022} subtracts write (\texttt{2}) permission from group and others whenever a new file or folder is created:
-        new directories start at $777 - 022 = \texttt{755}$, and new files (which never start executable) start at $666 - 022 = \texttt{644}$.
+  \item[7--13] \texttt{who} shows every logged-in session: \texttt{console} is your graphical macOS desktop login, and each \texttt{ttys00*} is an open Terminal/SSH tab (useful on shared servers to see who else is logged in!). \texttt{who -aH am i} prints the terminal device and shell PID for your current tab.
+  \item[14--17] \texttt{umask 022} subtracts write (\texttt{2}) permission from group and others whenever a new file or folder is created:
+        new directories start at $777 - 022 = \texttt{755}$, and new files (which never start executable) start at $666 - 022 = \texttt{644}$. (You can also tighten a session's mask with \texttt{umask 077} before creating sensitive files.)
 \end{itemize}
 
-\begin{macbox}
-On Linux, user accounts start at UID \texttt{1000} and are listed directly in \texttt{/etc/passwd}, managed with \texttt{useradd}/\texttt{usermod}.
-On macOS, \texttt{/etc/passwd} lists only system daemons; real Mac accounts start at UID \texttt{501} and live in Open Directory
-(queried with \texttt{dscl . -list /Users}, though you rarely need to touch it).
+\subsection{\texttt{sudo}, \texttt{su} and \texttt{passwd} --- elevated commands, switching users and passwords}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+sudo [-u user] command [args ...]
+sudo -i                               # start an interactive root login shell
+su [-] [username]                     # switch to another user account (exit returns)
+passwd [username]                     # interactively change account password
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+sudo -u user cmd & Run \texttt{cmd} as \texttt{user} instead of \texttt{root} (e.g. \texttt{sudo -u postgres psql}).\\
+sudo -i & Start a root shell (prompt changes to \texttt{\#}; type \texttt{exit} as soon as finished).\\
+sudo -k / sudo -l & Forget your cached \texttt{sudo} password immediately / list allowed \texttt{sudo} commands.\\
+su - username & Start a fresh login shell as \texttt{username} after entering \emph{their} password (\texttt{-} loads their environment).\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: think twice before \texttt{sudo}, and take care with \texttt{passwd} on macOS]
+\texttt{sudo} (``superuser do'') runs a command as \texttt{root} after asking for \emph{your own} password. A typo with \texttt{sudo rm} or \texttt{sudo chown}
+can ruin permissions across your home directory. Never use \texttt{sudo} just because a normal command gave ``Permission denied'' inside your own project ---
+find out \emph{why} instead, and \textbf{never} run \texttt{sudo brew ...}! Also note: never pass a password as a command-line argument (where \texttt{ps} and
+history would expose it); \texttt{passwd} always prompts interactively with hidden typing.
+\end{warningbox}
+
+\cmdpart{Worked example (on a Linux server or multi-user Mac)}
+\begin{lstlisting}[style=numbered]
+$ sudo -u student whoami
+student
+$ su - alice
+Password:
+alice@server:~$ exit
+logout
+$ passwd
+Changing password for student.
+Old Password:
+New Password:
+Retype New Password:
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Runs a single command as a target account (defaulting to \texttt{root} when \texttt{-u} is omitted).
+  \item[3--6] \texttt{su - alice} switches into \texttt{alice}'s login shell after verifying \texttt{alice}'s password; \texttt{exit} returns cleanly to your original shell.
+  \item[7--11] \texttt{passwd} prompts for your old password and then asks twice for the new password (as \texttt{root} on a Linux server, \texttt{sudo passwd alice} resets \texttt{alice}'s password without needing the old one).
+\end{itemize}
+
+\begin{macbox}[macOS accounts, \texttt{su} and \texttt{passwd}]
+\begin{itemize}
+  \item On Linux, user accounts start at UID \texttt{1000} in \texttt{/etc/passwd}. On macOS, \texttt{/etc/passwd} lists only system daemons; personal accounts start at UID \texttt{501} in Open Directory (\texttt{dscl . -list /Users}).
+  \item \textbf{Why bare \texttt{su} says \texttt{su: Sorry} on macOS:} macOS disables direct \texttt{root} password login out of the box for security! Never enable the root password; use \texttt{sudo command} (or \texttt{sudo -i} when necessary) instead.
+  \item \textbf{Changing your Mac password:} On your MacBook, change your login password in \emph{System Settings $\rightarrow$ Users \& Groups} rather than running \texttt{passwd} in Terminal, so your Apple Keychain and FileVault disk encryption password update in lockstep! Use \texttt{passwd} primarily on Linux VMs and remote servers.
+\end{itemize}
 \end{macbox}
 
 %% ------------------------------------------------------------
@@ -256,9 +307,9 @@ lsof -i :PORT
 
 \cmdpart{Key options (macOS)}
 \begin{optiontable}
-ps aux & Show every process on the Mac with user, PID, CPU\%, MEM\% and command.\\
+ps aux / ps axww & Show all processes with user, PID, CPU\%, MEM\% / use \texttt{-ww} twice so long command lines are never truncated.\\
 ps aux -r / -m & (BSD \texttt{ps}) Sort by CPU usage (\texttt{-r}) or memory usage (\texttt{-m}).\\
-top -o cpu / rsize & Live monitor sorted by CPU or resident memory (\key{q} quits).\\
+top -o cpu / mem & Live monitor sorted by CPU or memory (\texttt{rsize} also works; \key{q} quits).\\
 top -l 1 -n 5 & Non-interactive snapshot of the top 5 processes (macOS).\\
 pgrep -fl name & Find PIDs matching \texttt{name}, matching and printing the full command line.\\
 lsof -i :8080 & Show which process is listening on or connected to TCP/UDP port \texttt{8080}.\\
@@ -282,7 +333,7 @@ $ kill 48312
 
 \cmdpart{Line by line}
 \begin{itemize}
-  \item[1--3] Prints just the current terminal's processes with chosen columns: \texttt{-zsh} has PID \texttt{47900}.
+  \item[1--3] Prints just the current terminal's processes with chosen columns: \texttt{-zsh} has PID \texttt{47900}. In the \texttt{STAT} column, the first letter gives the process state (\texttt{R} runnable, \texttt{S} sleeping $<20$\,s, \texttt{I} idle $>20$\,s, \texttt{T} stopped, \texttt{U} uninterruptible wait, \texttt{Z} zombie), while trailing letters add context (\texttt{s} session leader, \texttt{+} foreground job).
   \item[4--5] Starts Python's built-in web server on localhost port \texttt{8765} \textbf{in the background} (\texttt{\&} at the end of the line), silencing output.
         zsh prints job number \texttt{[1]} and OS PID \texttt{48312}, and gives your prompt back immediately.
   \item[6--7] \texttt{pgrep -fl} locates the PID and full command line without needing \texttt{ps aux | grep ...} (which awkwardly matches the \texttt{grep} process itself!).
@@ -298,22 +349,25 @@ $ kill 48312
 \end{itemize}
 \end{macbox}
 
-\subsection{Job control and signals: \texttt{jobs}, \texttt{fg}, \texttt{bg}, \texttt{kill} and \texttt{pkill}}
+\subsection{Job control and signals: \texttt{jobs}, \texttt{fg}, \texttt{bg}, \texttt{kill}, \texttt{killall} and \texttt{pkill}}
 
-Despite its dramatic name, \texttt{kill} simply sends a \textbf{signal} to a process. The three signals you use most are:
+Despite its dramatic name, \texttt{kill} simply sends a \textbf{signal} to a process. The signals you meet most often are:
 \begin{itemize}
   \item \textbf{\texttt{SIGTERM} (\texttt{15}, the default for \texttt{kill PID}):} ``Please clean up open files, flush buffers and exit.'' Always try this first!
   \item \textbf{\texttt{SIGINT} (\texttt{2}, sent by \key{Ctrl}+\key{C}):} Interrupt a foreground command.
+  \item \textbf{\texttt{SIGHUP} (\texttt{1}, \texttt{kill -HUP PID}):} ``Hang up'' --- sent automatically to jobs when their controlling terminal closes (and used by many server daemons as a ``reload configuration'' signal).
+  \item \textbf{\texttt{SIGSTOP} / \texttt{SIGCONT} (\texttt{kill -STOP PID} / \texttt{kill -CONT PID}):} Pause or resume a process (always write symbolic \texttt{-STOP}/\texttt{-CONT}, as their numeric codes differ between macOS BSD and Linux!).
   \item \textbf{\texttt{SIGKILL} (\texttt{9}, \texttt{kill -9 PID}):} The kernel destroys the process immediately --- it \emph{cannot} save data, delete lock files or close database transactions. Last resort only!
 \end{itemize}
 
 \cmdpart{Syntax}
 \begin{lstlisting}
-command &                 # start command in the background
-jobs [-l]                 # list jobs managed by this shell tab
-fg [%n] / bg [%n]         # bring job n to foreground / resume paused job n in background
-kill [-TERM | -9] PID     # send signal to PID (or %job, e.g. kill %1)
-pkill [-f] pattern        # send signal to processes matching pattern
+command &                     # start command in the background
+jobs [-l]                     # list jobs managed by this shell tab
+fg [%n] / bg [%n]             # bring job n to foreground / resume paused job n in background
+kill [-TERM | -HUP | -9] PID  # send signal to PID (or %job, e.g. kill %1)
+killall [-SIGNAL] exact-name  # send signal to all your processes with exact program name
+pkill [-f] pattern            # send signal to processes matching pattern
 \end{lstlisting}
 
 \begin{warningbox}[Warning: \texttt{kill -9}, \texttt{pkill} and \texttt{killall}]
@@ -342,8 +396,56 @@ $ kill %1
   \item[1--3] Starts \texttt{sleep 120} in the foreground (blocking the prompt). Pressing \key{Ctrl}+\key{Z} sends \texttt{SIGTSTP}, freezing the process in memory and returning your prompt. (Handy when you are inside \texttt{vim} and want to run a quick shell command, then return with \texttt{fg}!)
   \item[4--5] \texttt{jobs -l} shows job ID \texttt{[1]}, PID \texttt{48450}, and state \texttt{suspended}.
   \item[6--9] \texttt{bg \%1} unfreezes job 1 so it continues running in the background. (\texttt{fg \%1} would instead bring it back to the foreground.)
-  \item[10--11] \texttt{kill \%1} sends \texttt{SIGTERM} to job 1 using its shell job specifier \texttt{\%1}.
+  \item[10--11] \texttt{kill \%1} sends \texttt{SIGTERM} to job 1 using its shell job specifier \texttt{\%1}. (When you want to stop every running instance of an exact binary name across tabs --- such as three stray \texttt{top} sessions --- \texttt{killall top} sends \texttt{SIGTERM} to all of them at once.)
 \end{itemize}
+
+\subsection{\texttt{nohup} and \texttt{crontab} --- surviving logout and scheduling recurring jobs}
+
+Backgrounding a command with \texttt{\&} lets you keep typing, \emph{but} if your SSH session drops or your shell sends \texttt{SIGHUP} on exit, the process can be terminated. Two classic tools run work unattended: \textbf{\texttt{nohup}} (one-off long task immune to hangup) and \textbf{\texttt{crontab}} (recurring scheduled tasks).
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+nohup command [args ...] > run.log 2>&1 &
+crontab -l                        # list your scheduled cron jobs
+EDITOR=nano crontab -e            # edit your crontab (uses $EDITOR, default vim)
+crontab -r                        # delete your ENTIRE crontab!
+\end{lstlisting}
+
+\cmdpart{The five-field \texttt{crontab} schedule format}
+\begin{lstlisting}
+# +---------------- minute (0 - 59)
+# |  +------------- hour (0 - 23)
+# |  |  +---------- day of month (1 - 31)
+# |  |  |  +------- month (1 - 12)
+# |  |  |  |  +---- day of week (0 - 6, Sunday = 0; 1-5 = Mon-Fri)
+# |  |  |  |  |
+  0 */12 *  *  *   /Users/student/bin/backup.sh >> /Users/student/backup.log 2>&1
+\end{lstlisting}
+(\texttt{*} = every value, \texttt{*/12} = every 12 units, \texttt{1,15} = list, \texttt{1-5} = range. Notice field 1 is \textbf{\texttt{0}}, not \texttt{*}: writing \texttt{* */12 * * *} is a famous bug that runs \emph{every single minute} during hours 0 and 12!)
+
+\begin{warningbox}[Warning: \texttt{crontab -r} deletes all jobs immediately without asking]
+On macOS, \texttt{crontab -r} wipes your entire crontab on the spot with \textbf{no confirmation prompt} --- and \key{R} sits right next to \key{E} on a QWERTY keyboard! Always keep your cron lines in a versioned file or back them up with \texttt{crontab -l > cron.bak} before editing.
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ nohup sh -c 'sleep 1; echo "Batch finished"' > batch.log 2>&1 &
+[1] 48610
+$ sleep 1.2 && cat batch.log
+Batch finished
+$ crontab -l
+crontab: no crontab for student
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--4] \texttt{nohup} (``no hangup'') detaches the process from \texttt{SIGHUP}. Redirecting \texttt{> batch.log 2>\&1} chooses the log path explicitly (if you omit redirection, \texttt{nohup} appends output to \texttt{nohup.out} in the current directory). For interactive remote sessions that survive Wi-Fi drops, \texttt{tmux} (Chapter~\ref{ch:productivity}) is even more convenient.
+  \item[5--6] Inspects your personal cron table. Running \texttt{EDITOR=nano crontab -e} opens a temporary file in \texttt{nano} (or \texttt{vim} by default); when you save and exit, \texttt{crontab} validates the schedule syntax and installs it automatically.
+\end{itemize}
+
+\begin{macbox}[Cron on macOS vs Linux servers]
+\texttt{crontab} is universal on Linux servers, and works on macOS too, with three macOS caveats: (1) \texttt{cron} runs with a tiny \texttt{PATH} (\texttt{/usr/bin:/bin}), so always spell out \textbf{full absolute paths} to commands and files (no \texttt{\textasciitilde} or relative paths); (2) macOS privacy protections block \texttt{cron} from reading \texttt{\textasciitilde/Documents} or \texttt{\textasciitilde/Desktop} unless \texttt{/usr/sbin/cron} is granted Full Disk Access; and (3) \texttt{cron} skips jobs whose scheduled minute occurred while your MacBook lid was closed (macOS's native \texttt{launchd} agents can run missed jobs on wake).
+\end{macbox}
 
 %% ------------------------------------------------------------
 \section{Common mistakes and how to fix them}
@@ -454,6 +556,13 @@ Now imagine you open a fresh terminal without knowing the background PID:
 (c) lock down both the \texttt{keys} directory and \texttt{keys/deploy\_ed25519} to the exact permissions OpenSSH demands, and verify with \texttt{stat -f "\%Lp \%N" keys keys/deploy\_ed25519}.
 \end{exercise}
 
+\begin{exercise}{Medium}{c6e9}{Active sessions, hangup-proof jobs and cron schedules}
+Inside \texttt{\textasciitilde/terminal-practice/ch06-ex/e9} (\texttt{mkdir -p ~/terminal-practice/ch06-ex/e9 \&\& cd ~/terminal-practice/ch06-ex/e9}):
+(a) list all active login/terminal sessions on your Mac with headers and PIDs, then print only the session details of your current terminal tab;
+(b) launch a one-line \texttt{nohup} background task that sleeps 1 second and writes \texttt{"indexer done"} to \texttt{indexer.log}, and verify the output file;
+(c) without modifying your real crontab, write a sample file \texttt{sample.cron} containing two valid cron entries: (i) run \texttt{/Users/student/bin/cleanup.sh} every day at \texttt{03:15}, and (ii) run \texttt{/Users/student/bin/report.sh} every Monday at \texttt{09:00} redirecting all output to \texttt{/Users/student/report.log}; finally explain why \texttt{* */6 * * *} is a bug when you meant ``every 6 hours''.
+\end{exercise}
+
 %% ------------------------------------------------------------
 \begin{cheatsheet}{Permissions, Users and Processes}
 \begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.40\linewidth} X@{}}
@@ -464,27 +573,25 @@ r=4, w=2, x=1, -=0 & Add per triplet (user, group, others)\\
 755 (rwxr-xr-x) \textrm{/} 644 (rw-r--r--) & Standard directories \& scripts / standard files\\
 700 (rwx------) \textrm{/} 600 (rw-------) & Private directories (\texttt{\textasciitilde/.ssh}) / private keys \& secrets\\
 \textrm{Dir bits:} r=ls, w=create/del, x=cd & Deleting a file requires \texttt{w+x} on its \emph{directory}!\\
-\cheatgroup{chmod, chown, identity}
-chmod u+x script.sh & Make script executable by owner (run as \texttt{./script.sh})\\
-chmod 600 secret.env & Owner read/write only\\
+\cheatgroup{chmod, chown, identity and logins}
+chmod u+x f \textrm{/} chmod 600 secret.env & Owner executable (\texttt{./f}) / owner read-write only\\
 chmod -R u=rwX,go=rX dir & Recursive fix: \texttt{X} adds \texttt{x} only to dirs/executables\\
-ls -l@ \textrm{/} xattr -l f & Inspect macOS extended attributes (\texttt{@})\\
-id \textrm{/} id -un \textrm{/} groups & User/group IDs (macOS users start at UID 501)\\
+chown -R user:group d \textrm{/} xattr -l f & Change owner \& group / inspect macOS attributes (\texttt{@})\\
+id \textrm{/} groups \textrm{/} who -aH \textrm{/} who am i & UID \& groups / all logged-in sessions / this tab's TTY\\
 umask \textrm{/} umask -S & Default permission mask (usually \texttt{022})\\
-sudo cmd \textrm{/} sudo -k & Run one command as \texttt{root} / drop cached credential\\
+sudo [-u u] cmd \textrm{/} su - u \textrm{/} passwd & Run elevated / switch user / change password interactively\\
 \cheatgroup{Inspecting processes and ports (macOS)}
-ps aux -r \textrm{/} ps aux -m & All processes sorted by CPU (\texttt{-r}) or memory (\texttt{-m})\\
+ps aux -r \textrm{/} ps aux -m \textrm{/} ps axww & Sort by CPU or memory / full untruncated command lines\\
 ps -o pid,ppid,\%cpu,\%mem,comm & Custom columns for current shell's processes\\
-top -o cpu \textrm{/} top -l 1 -n 5 & Live monitor (\texttt{q} quits) / one-shot snapshot (macOS)\\
-pgrep -fl pattern & Search running PIDs + full command lines\\
-lsof -i :8080 & Find which PID holds TCP/UDP port 8080 (macOS)\\
-\cheatgroup{Job control and signals}
-cmd \& & Start command in the background\\
-Ctrl-Z \textrm{/} Ctrl-C & Suspend (\texttt{SIGTSTP}) / interrupt (\texttt{SIGINT}) foreground job\\
-jobs -l \textrm{/} fg \%1 \textrm{/} bg \%1 & List jobs+PIDs / foreground job 1 / background job 1\\
-kill PID \textrm{/} kill \%1 & Polite shutdown (\texttt{SIGTERM}, 15) --- always try first!\\
-kill -9 PID & Forced kernel kill (\texttt{SIGKILL}, 9) --- no cleanup, last resort\\
-pkill -f pattern & Send \texttt{SIGTERM} to matching processes (preview with \texttt{pgrep -fl}!)\\
+top -o cpu \textrm{/} top -o mem \textrm{/} top -l 1 -n 5 & Live monitor (\texttt{q} quits) / one-shot snapshot (macOS)\\
+pgrep -fl pattern \textrm{/} lsof -i :8080 & Find PIDs+commands / find PID holding port 8080\\
+\cheatgroup{Job control, signals, nohup and cron}
+cmd \& \textrm{/} Ctrl-Z \textrm{/} jobs -l & Background / suspend (\texttt{SIGTSTP}) / list jobs+PIDs\\
+fg \%1 \textrm{/} bg \%1 & Bring job 1 to foreground / resume job 1 in background\\
+kill PID \textrm{/} kill -HUP PID \textrm{/} kill -9 PID & Polite \texttt{TERM} (15) / hangup (\texttt{1}) / forced \texttt{KILL} (9, last resort)\\
+killall exact\_name \textrm{/} pkill -f pat & Signal all processes by exact binary name / command pattern\\
+nohup cmd > out.log 2>\&1 \& & Keep background command running after logout / hangup\\
+crontab -l \textrm{/} EDITOR=nano crontab -e & List cron jobs / edit schedule (\texttt{min hr dom mon dow cmd})\\
 \bottomrule
 \end{tabularx}
 

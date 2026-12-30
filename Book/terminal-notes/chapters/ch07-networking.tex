@@ -7,7 +7,7 @@
 \begin{goalsbox}
 By the end of this chapter you will be able to:
 \begin{itemize}
-  \item check connectivity, DNS and local IP addresses on macOS with \cmd{ping}, \cmd{dig} and \cmd{ipconfig};
+  \item check connectivity, network hops, DNS and local IP addresses on macOS with \cmd{ping}, \cmd{traceroute}, \cmd{dig} and \cmd{ipconfig};
   \item test HTTP APIs, inspect headers, follow redirects and send JSON payloads with \cmd{curl};
   \item explain public-key authentication, generate Ed25519 SSH keys with \cmd{ssh-keygen}, and configure \texttt{\textasciitilde/.ssh/config} cleanly on macOS;
   \item log in to remote servers, run one-shot remote commands and forward ports securely with \cmd{ssh};
@@ -53,11 +53,12 @@ $ echo 'node_modules_placeholder' > webapp/cache.tmp
 \end{setupbox}
 
 %% ------------------------------------------------------------
-\section{Quick network checks on macOS: \texttt{ping}, \texttt{dig} and \texttt{ipconfig}}
+\section{Quick network checks on macOS: \texttt{ping}, \texttt{traceroute}, \texttt{dig} and \texttt{ipconfig}}
 
 \cmdpart{Syntax}
 \begin{lstlisting}
 ping -c count host
+traceroute [-n] [-q queries] [-m max_ttl] host
 dig [+short] domain [record-type]
 ipconfig getifaddr en0                # macOS: print your Wi-Fi IPv4 address
 \end{lstlisting}
@@ -65,6 +66,7 @@ ipconfig getifaddr en0                # macOS: print your Wi-Fi IPv4 address
 \cmdpart{Key options}
 \begin{optiontable}
 ping -c 3 & Send 3 echo packets and stop (without \texttt{-c}, \texttt{ping} runs until \key{Ctrl}+\key{C}).\\
+traceroute -q 1 -n & Map every router hop to \texttt{host} using 1 probe per hop (\texttt{-q 1}, default 3) and numeric IPs (\texttt{-n}, much faster).\\
 dig +short & Print only the resolved IP or DNS answer without verbose headers.\\
 \end{optiontable}
 
@@ -77,6 +79,13 @@ PING 127.0.0.1 (127.0.0.1): 56 data bytes
 
 --- 127.0.0.1 ping statistics ---
 2 packets transmitted, 2 packets received, 0.0% packet loss
+$ traceroute -q 1 -m 5 example.com
+traceroute to example.com (93.184.215.14), 5 hops max, 40 byte packets
+ 1  192.168.1.1 (192.168.1.1)  2.415 ms
+ 2  10.24.0.1 (10.24.0.1)  9.812 ms
+ 3  *
+ 4  ae2.core-rtr1.isp.net (203.0.113.5)  24.104 ms
+ 5  *
 $ dig +short example.com
 93.184.215.14
 $ ipconfig getifaddr en0
@@ -86,8 +95,9 @@ $ ipconfig getifaddr en0
 \cmdpart{Line by line}
 \begin{itemize}
   \item[1--7] Sends two ICMP echo requests to \texttt{127.0.0.1} (your own Mac) to confirm the local TCP/IP stack works, showing round-trip times under 0.1\,ms. (Note: some cloud firewalls block \texttt{ping} even when HTTPS works.)
-  \item[8--9] Queries DNS for \texttt{example.com} (requires internet access; prints only the IP thanks to \texttt{+short}).
-  \item[10--11] Prints the local LAN IP address of \texttt{en0} (Wi-Fi on MacBooks; empty if Wi-Fi is off).
+  \item[8--14] \texttt{traceroute} reveals the router-by-router path packets travel from your home router (hop 1) through your ISP toward \texttt{example.com}. By default it sends 3 probes per hop (so blocked hops print \texttt{* * *}); \texttt{-q 1} sends 1 probe per hop so tracing finishes 3$\times$ faster, and \texttt{-m 5} caps at 5 hops. An asterisk (\texttt{*}) simply means that router ignored TTL-expired probes --- if later hops respond, the route is fine!
+  \item[15--16] Queries DNS for \texttt{example.com} (requires internet access; prints only the IP thanks to \texttt{+short}).
+  \item[17--18] Prints the local LAN IP address of \texttt{en0} (Wi-Fi on MacBooks; empty if Wi-Fi is off).
 \end{itemize}
 
 \begin{macbox}
@@ -407,7 +417,7 @@ $ cd ~/terminal-practice/ch07-ex
 In \texttt{\textasciitilde/terminal-practice/ch07-ex}:
 (a) ping \texttt{127.0.0.1} exactly 3 times and stop automatically;
 (b) check your Mac's Wi-Fi IPv4 address with a single macOS command, and state what Linux tutorial command it replaces;
-(c) if you have an internet connection, print \emph{only} the IPv4 address(es) of \texttt{github.com} using \texttt{dig}.
+(c) if you have an internet connection, print \emph{only} the IPv4 address(es) of \texttt{github.com} using \texttt{dig}, and trace up to the first 5 router hops toward \texttt{github.com} using 1 probe per hop with \texttt{traceroute}.
 \end{exercise}
 
 \begin{exercise}{Easy}{c7e2}{Inspecting HTTP with curl}
@@ -432,10 +442,10 @@ Inside \texttt{\textasciitilde/terminal-practice/ch07-ex/e3} (\texttt{mkdir -p ~
 \end{exercise}
 
 \begin{exercise}{Medium}{c7e4}{Portable macOS + Linux SSH config}
-Inside \texttt{\textasciitilde/terminal-practice/\allowbreak ch07-ex/e4} (\texttt{mkdir -p e4 \&\& cd e4}), write a file \texttt{ssh\_config\_sample} (with \texttt{600} permissions) that:
+Inside \texttt{\textasciitilde/terminal-practice/\allowbreak ch07-ex/e4} (\texttt{mkdir -p e4 \&\& cd e4}), write a file \texttt{ssh\_\allowbreak config\_\allowbreak sample} (with \texttt{600} permissions) that:
 (a) enables Apple Keychain passphrase storage on macOS \emph{without} breaking if copied to an Ubuntu workstation;
-(b) defines an alias \texttt{prod-api} for host \texttt{198.51.100.24}, user \texttt{ubuntu}, port \texttt{22022}, identity file \texttt{\textasciitilde/.ssh/prod\_ed25519};
-(c) write down the exact \texttt{ssh} command to forward local port \texttt{15432} to \texttt{db.internal:5432} through \texttt{prod-api} without opening a remote shell, and the exact \texttt{scp} command to upload \texttt{release.tar.gz} to \texttt{/tmp/} on \texttt{prod-api} \emph{both} with and without the config alias.
+(b) defines an alias \texttt{prod-api} for host \texttt{198.51.100.24}, user \texttt{ubuntu}, port \texttt{22022}, identity file \texttt{\textasciitilde/.ssh/\allowbreak prod\_ed25519};
+(c) write down the exact \texttt{ssh} command to forward local port \texttt{15432} to \texttt{db.internal:\allowbreak 5432} through \texttt{prod-api} without opening a remote shell, and the exact \texttt{scp} command to upload \texttt{release.tar.gz} to \texttt{/tmp/} on \texttt{prod-api} \emph{both} with and without the config alias.
 \end{exercise}
 
 \begin{exercise}{Medium}{c7e5}{Trailing slashes and exclusions with rsync}
@@ -530,6 +540,7 @@ Carry out the release workflow:
 \normalfont\textbf{Command} & \textbf{What it does}\\
 \cheatgroup{Diagnostics (macOS)}
 ping -c 3 host & Send 3 ICMP echo requests and stop\\
+traceroute -q 1 -n host & Trace router hops to \texttt{host} (1 probe/hop, numeric IPs)\\
 dig +short example.com & Resolve domain name to IP address\\
 ipconfig getifaddr en0 & Print Mac Wi-Fi IPv4 address (replaces Linux \texttt{ip a})\\
 lsof -iTCP -sTCP:LISTEN -P -n & List all local listening TCP ports and PIDs\\

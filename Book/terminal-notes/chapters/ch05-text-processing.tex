@@ -13,6 +13,7 @@ By the end of this chapter you will be able to:
   \item search-and-replace, delete lines and edit files safely in place on macOS with BSD \cmd{sed};
   \item filter rows, compute column arithmetic and group totals with \cmd{awk};
   \item convert standard input lines into safe command arguments with \cmd{xargs} (including NUL-safe \texttt{-0});
+  \item compare configuration files and directory trees cleanly with \cmd{diff};
   \item spot and avoid the classic BSD vs GNU differences in \cmd{sed -i}, \cmd{cut}, \cmd{awk} and \cmd{xargs}.
 \end{itemize}
 \end{goalsbox}
@@ -27,7 +28,7 @@ specialised power tools:
 
 \begin{center}
 \small
-\begin{tabular}{@{}ll@{}}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
 \textbf{Tool} & \textbf{Reach for it when you want to\ldots}\\
 \midrule
@@ -37,8 +38,9 @@ specialised power tools:
 \texttt{sed} & apply regex search-and-replace or delete/print matching lines in a stream\\
 \texttt{awk} & split on any whitespace or delimiter, compare numbers, calculate totals or reformat columns\\
 \texttt{xargs} & turn a stream of file names or IDs on \texttt{stdin} into arguments for another command\\
+\texttt{diff} & show exact line-by-line or directory-level differences between two versions\\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{center}
 
 By default, every filter reads text, prints the transformed result to \texttt{stdout}, and leaves your original file untouched.
@@ -410,10 +412,10 @@ $ awk -F, '
     printf "TOTAL      $%6.2f\n", total
   }
 ' orders.csv | sort
-TOTAL      $445.00
 books      $ 93.00
 hardware   $205.00
 software   $147.00
+TOTAL      $445.00
 \end{lstlisting}
 
 \cmdpart{Line by line}
@@ -422,7 +424,7 @@ software   $147.00
         Notice the \textbf{single quotes} around the \texttt{awk} program: if you used double quotes, zsh would replace \texttt{\$1} and \texttt{\$4} before \texttt{awk} ever ran!
   \item[4--10] \texttt{-F,} splits CSV columns. \texttt{NR > 1} skips row 1 (the header). \texttt{\$4 * \$5} multiplies \texttt{qty} by \texttt{price}, and \texttt{printf} aligns text left (\texttt{\%-8s}) and numbers to two decimal places (\texttt{\%6.2f}).
   \item[11--25] Multi-line \texttt{awk} script: accumulates a grand \texttt{total} and an associative array (dictionary) \texttt{by\_cat[\$3]} keyed by category name.
-        The \texttt{END} block runs after the last line and prints every category plus the grand total (\texttt{\$445.00}). Because associative array iteration order is unspecified, piping into \texttt{sort} makes the output deterministic.
+        The \texttt{END} block runs after the last line and prints every category plus the grand total (\texttt{\$445.00}). Because associative array iteration order is unspecified, piping into \texttt{sort} makes the output deterministic (in macOS's default UTF-8 locale \texttt{TOTAL} sorts last; under \texttt{LC\_ALL=C} uppercase \texttt{TOTAL} sorts first).
 \end{itemize}
 
 \begin{macbox}
@@ -487,6 +489,55 @@ When \texttt{stdin} is completely empty, BSD \texttt{xargs} on macOS runs the co
 unless you pass \texttt{-r} (\texttt{--no-run-if-empty}). Recent macOS releases accept \texttt{xargs -r} as a compatibility flag, while older macOS versions rejected \texttt{-r}.
 Check \texttt{man xargs} on your Mac before putting \texttt{xargs -r} in a script.
 \end{checkbox}
+
+%% ------------------------------------------------------------
+\section{Comparing files and directories: \texttt{diff}}
+
+Earlier we previewed \texttt{diff -u} with process substitution and \texttt{sed -i.bak}. \texttt{diff} compares two files line by line (or two directories file by file) and prints the minimal edits needed to turn the first into the second. Its exit status is \textbf{\texttt{0}} when inputs are identical, \textbf{\texttt{1}} when they differ, and \textbf{\texttt{2}} on error.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+diff [-u | -y] [-i] [-b] [-w] [-B] old_file new_file
+diff [-r] [-q] [-u] dir1 dir2
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-u & \textbf{Unified format} (3 lines of context, \texttt{-} removed, \texttt{+} added) --- the standard format used by \texttt{git diff} and patch files.\\
+-y [-W cols] & \textbf{Side-by-side} two-column comparison (\texttt{|} changed, \texttt{<} only in left, \texttt{>} only in right; \texttt{-W} sets total column width).\\
+-r & \textbf{Recursive:} compare two directory trees including all subdirectories.\\
+-q & \textbf{Brief:} report only \emph{which} files differ (e.g. \texttt{diff -rq dir1 dir2}), without printing every changed line.\\
+-i / -b / -w / -B & Ignore case (\texttt{-i}), changes in whitespace amount (\texttt{-b}), \emph{all} whitespace (\texttt{-w}), or blank lines (\texttt{-B}).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ diff service-copy.ini.bak service-copy.ini
+6c6
+< env = development
+---
+> env = staging
+$ diff -y -W 52 service-copy.ini.bak service-copy.ini
+# Database settings      # Database settings
+host = localhost         host = localhost
+port = 5432              port = 5432
+
+# App environment        # App environment
+env = development      | env = staging
+$ mkdir -p cmp-a cmp-b
+$ cp service.ini cmp-a/app.ini && cp service-copy.ini cmp-b/app.ini
+$ touch cmp-b/extra.ini
+$ diff -rq cmp-a cmp-b
+Files cmp-a/app.ini and cmp-b/app.ini differ
+Only in cmp-b: extra.ini
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--5] Classic (default) \texttt{diff}: \texttt{6c6} means line 6 changed (\texttt{a} = added, \texttt{d} = deleted); \texttt{<} lines come from the left file and \texttt{>} lines come from the right file.
+  \item[6--12] \texttt{-y -W 52} aligns both files side by side in 52 columns and marks the modified line with \texttt{|} in the gutter (add \texttt{--suppress-common-lines} to show \emph{only} changed rows). For code review, unified \texttt{diff -u} (shown earlier on line 19 of the \texttt{sed} example) is usually easiest to read.
+  \item[13--18] \texttt{diff -rq} audits two entire folders at once, listing modified files and files present in only one folder without flooding your terminal.
+\end{itemize}
 
 %% ------------------------------------------------------------
 \section{Common mistakes and how to fix them}
@@ -612,6 +663,21 @@ Produce three outputs:
 (c) a per-endpoint summary table computed by \texttt{awk} showing: endpoint name, request count, error count (\texttt{status >= 500}), and average latency in milliseconds (to 1 decimal place), sorted alphabetically by endpoint.
 \end{exercise}
 
+\begin{exercise}{Medium}{c5e9}{Auditing config and directory changes with diff}
+Set up two release folders inside \texttt{\textasciitilde/terminal-practice/ch05-ex/e9}:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch05-ex/e9/{v1,v2} && cd ~/terminal-practice/ch05-ex/e9
+$ printf 'host = db.local\nport = 5432\npool = 10\n' > v1/db.conf
+$ printf 'host = db.prod\nport = 5432  \npool = 25\n' > v2/db.conf
+$ echo 'ok' > v1/shared.txt && echo 'ok' > v2/shared.txt
+$ echo 'new' > v2/feature.flag
+\end{lstlisting}
+Write \texttt{diff} commands to:
+(a) list \emph{only} which files differ or exist in just one directory between \texttt{v1} and \texttt{v2};
+(b) display a Git-style unified diff of \texttt{v1/db.conf} vs \texttt{v2/db.conf} that ignores trailing-space differences on unchanged settings;
+(c) display a side-by-side comparison (\texttt{-y -W 50}) showing \emph{only} the changed lines (\texttt{--suppress-common-lines}).
+\end{exercise}
+
 %% ------------------------------------------------------------
 \begin{cheatsheet}{Text Processing}
 \begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.42\linewidth} X@{}}
@@ -640,10 +706,12 @@ awk '\{print \$1, \$NF\}' f & First and last whitespace-separated fields\\
 awk -F, 'NR > 1 \{print \$2\}' f.csv & Skip header, print CSV column 2\\
 awk -F, '\$5 > 50 \{s += \$4*\$5\} END \{print s\}' f & Filter rows and sum computed values\\
 awk -v u="\$USER" '\$1 == u' f & Pass shell variable safely into single-quoted awk\\
-\cheatgroup{xargs}
+\cheatgroup{xargs and diff}
 cmd | xargs -n 2 echo & Pass at most 2 stdin items per command call\\
 find . -name '*.txt' -print0 | xargs -0 wc -l & NUL-safe handling of spaces in file names\\
 ... | xargs -0 -t -I \{\} cp \{\} \{\}.bak & Substitute \texttt{\{\}} and trace each command (\texttt{-p} prompts)\\
+diff -u old new \textrm{/} diff -y -W 60 old new & Unified Git-style diff / side-by-side diff (\texttt{-w} ignores spaces)\\
+diff -rq dir1 dir2 & Recursively list which files differ between two trees\\
 \bottomrule
 \end{tabularx}
 

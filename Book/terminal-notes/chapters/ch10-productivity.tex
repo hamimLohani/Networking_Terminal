@@ -12,7 +12,7 @@ By the end of this chapter you will be able to:
   \item interactively fuzzy-find files, command history and command outputs with \textbf{\cmd{fzf}};
   \item pretty-print, filter and reshape JSON API responses cleanly in pipelines with \textbf{\cmd{jq}};
   \item keep multiple persistent terminal panes and sessions alive locally or over SSH with \textbf{\cmd{tmux}};
-  \item navigate, edit, search-and-replace and save (or exit!) confidently in \textbf{Vim} (\cmd{vim}).
+  \item navigate, edit, search-and-replace and save (or exit!) confidently in \textbf{Vim} (\cmd{vim}), \textbf{\cmd{nano}} and \textbf{\cmd{emacs}}.
 \end{itemize}
 \end{goalsbox}
 
@@ -29,7 +29,7 @@ MacBook, however, six additional tools remove huge amounts of daily friction:
   \item \textbf{\texttt{fzf}} turns any list (files, history, branches, PIDs) into an instant keyboard-driven fuzzy menu.
   \item \textbf{\texttt{jq}} parses JSON structurally --- never again try to parse JSON with brittle \texttt{grep} and \texttt{sed}!
   \item \textbf{\texttt{tmux}} gives you persistent workspaces, split panes, and SSH sessions that survive Wi-Fi drops.
-  \item \textbf{Vim (\texttt{vim})} is pre-installed on macOS \emph{and} every Unix server on earth; knowing its modal model makes quick terminal edits effortless.
+  \item \textbf{Terminal editors (\texttt{vim}, \texttt{nano}, \texttt{emacs})} let you edit configs, commit messages and remote server files straight inside any terminal window.
 \end{itemize}
 
 %% ------------------------------------------------------------
@@ -81,7 +81,7 @@ $ which rg fzf jq tmux vim
 
 \cmdpart{Line by line}
 \begin{itemize}
-  \item[1--2] Shows Homebrew's root directory (\texttt{/opt/homebrew} on M-series Macs, \texttt{/usr/local} on Intel). Ensure \texttt{/opt/homebrew/bin} is on your \texttt{PATH} (Chapter~\ref{ch:config}; \texttt{eval "\$(/opt/homebrew/bin/brew shellenv)"} in \texttt{.zprofile} sets \texttt{PATH} and \texttt{MANPATH}).
+  \item[1--2] Shows Homebrew's root directory (\texttt{/opt/homebrew} on M-series Macs, \texttt{/usr/local} on Intel). Ensure \texttt{/opt/\allowbreak homebrew/\allowbreak bin} is on your \texttt{PATH} (Chapter~\ref{ch:config}; \texttt{eval "\$(/opt/\allowbreak homebrew/\allowbreak bin/\allowbreak brew shellenv)"} in \texttt{.zprofile} sets \texttt{PATH} and \texttt{MANPATH}).
   \item[3--6] Installs \texttt{rg}, \texttt{fzf}, \texttt{jq}, \texttt{tmux}, \texttt{shellcheck} (Bash script linter for Chapter~\ref{ch:scripting}) and \texttt{tlrc} (a fast \texttt{tldr} client providing example-focused command cheat pages).
   \item[7--12] Confirms the four new tools sit in \texttt{/opt/homebrew/bin}, while \texttt{vim} is already built into macOS at \texttt{/usr/bin/vim}.
 \end{itemize}
@@ -99,6 +99,7 @@ Prepending their unprefixed \texttt{gnubin} directories ahead of \texttt{/usr/bi
 \begin{lstlisting}
 $ mkdir -p ~/terminal-practice/ch10/{src,dist}
 $ cd ~/terminal-practice/ch10
+$ git init -q
 $ echo "dist/" > .gitignore
 $ printf 'def fetch_user(uid: int):\n    # TODO: add timeout\n    return {"id": uid}\n' > src/api.py
 $ printf 'DB_PORT = 5432\n# todo: pool connections\n' > src/db.py
@@ -144,7 +145,7 @@ src/db.py
 
 src/api.py
 2:    # TODO: add timeout
-$ rg -uu TODO
+$ rg -u TODO
 dist/bundle.js
 1:console.log("TODO bundled");
 
@@ -160,9 +161,9 @@ src/db.py
 
 \cmdpart{Line by line}
 \begin{itemize}
-  \item[1--6] Note you do not even need \texttt{-r} or \texttt{.}: \texttt{rg -S todo} searches recursively with smart case, finding both \texttt{todo} and \texttt{TODO} in \texttt{src/} while automatically skipping \texttt{dist/bundle.js} (because \texttt{dist/} is in \texttt{.gitignore}!).
+  \item[1--6] Note you do not even need \texttt{-r} or \texttt{.}: \texttt{rg -S todo} searches recursively with smart case, finding both \texttt{todo} and \texttt{TODO} in \texttt{src/} while automatically skipping \texttt{dist/bundle.js} (because \texttt{ch10} is a Git repository and \texttt{dist/} is in \texttt{.gitignore}!).
         (Note: when piped into another command, \texttt{rg} switches automatically to compact \texttt{file:line:text} format.)
-  \item[7--12] \texttt{-uu} overrides \texttt{.gitignore}, revealing the match inside \texttt{dist/bundle.js}.
+  \item[7--12] \texttt{-u} overrides \texttt{.gitignore} (while still skipping hidden \texttt{.git/}), revealing the match inside \texttt{dist/bundle.js}.
   \item[13--15] \texttt{--hidden} finds secrets or settings inside dotfiles like \texttt{.env} or \texttt{.github/workflows/}.
   \item[16--18] Restricts to Python files (\texttt{-t py}) and uses word boundaries plus \texttt{\textbackslash d\{4\}} --- syntax that BSD \texttt{grep} lacks without \texttt{-P}.
 \end{itemize}
@@ -376,6 +377,69 @@ $ vim db-edit.py
 \end{enumerate}
 
 %% ------------------------------------------------------------
+\section{Other classic terminal editors: \texttt{nano} and \texttt{emacs}}
+
+\subsection{\texttt{nano} (and \texttt{pico}) --- modeless beginner-friendly editing}
+
+If you want to edit a quick configuration file or \texttt{crontab} without thinking about Normal vs Insert modes, \textbf{\texttt{nano}} works immediately like a plain notepad: type text directly, move with arrow keys, and read the two-line shortcut cheat bar permanently pinned to the bottom of the window (where \texttt{\textasciicircum} means \key{Ctrl}).
+
+\cmdpart{Syntax and survival shortcuts}
+\begin{lstlisting}
+nano [+line] file                 # open or create file (optionally at +line)
+EDITOR=nano crontab -e            # use nano for one-off interactive edits
+\end{lstlisting}
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Shortcut} & \textbf{Action in \texttt{nano} / \texttt{pico}}\\
+\midrule
+\key{Ctrl}+\key{O} then \key{Return} & \textbf{WriteOut:} save the file without quitting\\
+\key{Ctrl}+\key{X} & \textbf{Exit} (prompts \texttt{Y}/\texttt{N} if you have unsaved edits)\\
+\key{Ctrl}+\key{W} & \textbf{Where Is:} search forward for text\\
+\key{Ctrl}+\key{K} / \key{Ctrl}+\key{U} & \textbf{Cut} current line / \textbf{UnCut} (paste) cut line(s)\\
+\key{Ctrl}+\key{C} / \key{Ctrl}+\key{G} & Show current line number / open built-in help (\key{Ctrl}+\key{X} closes help)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{macbox}[macOS \texttt{/usr/bin/nano} is \texttt{pico}; \texttt{brew install nano} gives GNU \texttt{nano}]
+Historically \texttt{nano} was created as a free GNU clone of \texttt{pico}. Because modern GNU \texttt{nano} uses the GPLv3 license, recent macOS releases link \texttt{/usr/bin/nano} to \texttt{/usr/bin/pico} (UW Pico). All the core \key{Ctrl} shortcuts above work identically in both, while \texttt{brew install nano} upgrades \texttt{nano} to modern GNU \texttt{nano} with syntax highlighting, multi-level undo (\key{Option}+\key{U}) and line numbers (\texttt{nano -l}).
+\end{macbox}
+
+\subsection{\texttt{emacs} --- extensible chord-driven editing}
+
+Alongside \texttt{vim}, \textbf{GNU Emacs} (\texttt{emacs}) is the other legendary programmable Unix editor --- modeless (characters you type insert directly), driven by \key{Ctrl} (\texttt{C-}) and \key{Option}/Meta (\texttt{M-}, or press \key{Esc} then the letter) key chords.
+
+\begin{macbox}[Installing modern Emacs on macOS]
+Apple removed the ancient 2007 GPLv2 \texttt{/usr/bin/emacs} from modern macOS releases. Install current GNU Emacs with \texttt{brew install emacs} (CLI + terminal) or \texttt{brew install --cask emacs} (native macOS window + terminal). Passing \texttt{-nw} (``no window'') forces Emacs to run right inside your terminal tab.
+\end{macbox}
+
+\cmdpart{Syntax and survival chords (\texttt{C-} = hold \key{Ctrl}; \texttt{C-x C-c} = \key{Ctrl}+\key{X} then \key{Ctrl}+\key{C})}
+\begin{lstlisting}
+emacs -nw file                    # open file inside the current terminal window
+\end{lstlisting}
+
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Chord} & \textbf{Action in \texttt{emacs}}\\
+\midrule
+\texttt{C-x C-s} & \textbf{Save} current file\\
+\texttt{C-x C-w} & \textbf{Write} buffer to a new filename (prompts for path; \texttt{y} confirms overwrite)\\
+\texttt{C-x C-c} & \textbf{Quit} Emacs (offers to save modified buffers)\\
+\texttt{C-g} & \textbf{Cancel / panic button:} abort any half-typed command or prompt!\\
+\texttt{C-s} / \texttt{C-r} & Incremental search forward / backward (\key{Return} stops at match)\\
+\texttt{C-k} / \texttt{C-y} & Kill to end of line / yank (paste) killed text (same chords as zsh!)\\
+\texttt{C-x u} \textrm{(or} \texttt{C-\_}\textrm{)} & Undo\\
+\texttt{C-h t} / \texttt{C-h r} & Open the interactive Emacs \textbf{tutorial} / built-in \textbf{manual}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%% ------------------------------------------------------------
 \section{Common mistakes and how to fix them}
 
 \begin{description}
@@ -494,6 +558,7 @@ Before open-sourcing a repository, security asks for an automated JSON audit rep
 \begin{lstlisting}
 $ mkdir -p ~/terminal-practice/ch10-ex/e8/repo/{src,config,vendor}
 $ cd ~/terminal-practice/ch10-ex/e8/repo
+$ git init -q
 $ echo "vendor/" > .gitignore
 $ printf 'API_KEY="sk_live_demo123"\n' > .env.local
 $ printf 'password = "changeme"\nport = 8080\n' > config/app.toml
@@ -504,6 +569,13 @@ Using \texttt{rg --json} (which emits one JSON event per line!) piped into \text
 (a) collect all \texttt{TODO|FIXME} matches in non-ignored files;
 (b) collect all suspicious credential lines matching \texttt{(?i)(api\_key|secret|password|token)\textbackslash s*[:=]} \emph{including} hidden dotfiles (\texttt{--hidden}), while still skipping \texttt{.gitignore}d \texttt{vendor/};
 (c) output a single valid pretty-printed JSON report \texttt{\{"todo\_count": ..., "secret\_hits": [\{"file": ..., "line": ...\}], "pass": false\}} and exit \texttt{1} whenever \texttt{secret\_hits} is non-empty!
+\end{exercise}
+
+\begin{exercise}{Easy}{c10e9}{Editing in nano and survival chords in Emacs}
+In \texttt{\textasciitilde/terminal-practice/ch10-ex}:
+(a) open a new file \texttt{quick-note.txt} in \texttt{nano}, type two lines, save without exiting, search for a word on line 1, cut line 2 and paste it twice, then exit saving changes --- write down the \texttt{nano} shortcuts you pressed;
+(b) check whether \texttt{/usr/bin/nano} on your Mac is GNU \texttt{nano} or \texttt{pico} (\texttt{nano --version} or \texttt{ls -l /usr/bin/nano});
+(c) write down the exact \texttt{emacs} key chords to: open \texttt{quick-note.txt} inside the terminal (no GUI window), save the file, cancel a mistyped command prompt, launch the built-in Emacs tutorial, and quit Emacs.
 \end{exercise}
 
 %% ------------------------------------------------------------
@@ -519,7 +591,7 @@ brew bundle dump & Save installed packages to \texttt{Brewfile}\\
 \cheatgroup{ripgrep (rg)}
 rg -S 'pattern' & Recursive smart-case search (skips \texttt{.gitignore} \& dotfiles)\\
 rg -t py -w 'foo' \textrm{/} rg -g '*.md' 'bar' & Restrict by language type or filename glob\\
-rg --hidden 'KEY' \textrm{/} rg -uu 'TODO' & Include dotfiles / ignore \texttt{.gitignore} \& hidden rules\\
+rg --hidden 'KEY' \textrm{/} rg -u 'TODO' & Include dotfiles / ignore \texttt{.gitignore}\\
 rg --files & Fast list of non-ignored project files\\
 \cheatgroup{fzf}
 rg --files | fzf --preview 'head -30 \{\}' & Interactive file picker with live preview\\
@@ -538,6 +610,9 @@ Ctrl-B c \textrm{/} Ctrl-B n \textrm{/} Ctrl-B p & New window / next window / pr
 i a o O \textrm{/} h j k l w b 0 \$ gg G & Enter Insert mode / Normal-mode cursor motions\\
 dd yy p \textrm{/} ciw ci" \textrm{/} u Ctrl-R & Cut line, copy line, paste / change word or quotes / undo, redo\\
 /pat (n/N) \textrm{/} :\%s/old/new/gc & Search forward / replace across file with confirmation\\
+\cheatgroup{nano and Emacs}
+nano f: Ctrl-O \textrm{/} Ctrl-X \textrm{/} Ctrl-W \textrm{/} Ctrl-K,U & Save / exit / search / cut \& paste line (modeless)\\
+emacs -nw f: C-x C-s \textrm{/} C-x C-c \textrm{/} C-g \textrm{/} C-h t & Save / quit / cancel command / tutorial (\texttt{brew install emacs})\\
 \bottomrule
 \end{tabularx}
 

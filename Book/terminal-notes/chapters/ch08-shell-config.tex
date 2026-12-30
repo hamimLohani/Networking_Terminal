@@ -7,7 +7,7 @@
 \begin{goalsbox}
 By the end of this chapter you will be able to:
 \begin{itemize}
-  \item distinguish local shell variables from exported environment variables (\cmd{export}, \cmd{printenv}, \cmd{unset});
+  \item distinguish local shell variables from exported environment variables (\cmd{export}, \cmd{env}, \cmd{printenv}, \cmd{unset});
   \item inspect, extend and deduplicate your \texttt{PATH} safely in zsh, and recover immediately if \texttt{PATH} is broken;
   \item explain zsh's startup file order on macOS (\texttt{.zshenv}, \texttt{.zprofile}, \texttt{.zshrc}) and why macOS terminal tabs are login shells;
   \item decide cleanly between an \textbf{alias}, a \textbf{shell function} and a \textbf{script in \texttt{\textasciitilde/.local/bin}};
@@ -115,13 +115,17 @@ $ chmod u+x bin/greet-cli
 VAR="value"                       # shell variable (current shell only)
 export VAR="value"                # environment variable (inherited by child processes)
 VAR="value" command [args]        # set VAR temporarily for ONE command execution only
+env [-i] [-u VAR] [K=V ...] [cmd] # print environment, or run cmd with modified environment
 printenv [VAR]                    # print all environment variables, or just VAR
 unset VAR                         # delete variable VAR
 \end{lstlisting}
 
 \cmdpart{Key options}
 \begin{optiontable}
-env -i cmd & Run \texttt{cmd} with a completely empty environment (useful for testing scripts cleanly).\\
+export & With no arguments: list every exported variable in the current shell.\\
+env K=V cmd & Run \texttt{cmd} with \texttt{K=V} set (works inside \texttt{xargs}, \texttt{find -exec} and \texttt{sudo}, where shell \texttt{K=V cmd} syntax does not).\\
+env -u VAR cmd & Run \texttt{cmd} with \texttt{VAR} removed from its inherited environment.\\
+env -i cmd & Run \texttt{cmd} with a completely empty environment (note: \texttt{PATH} is cleared too, so pass full binary paths like \texttt{/usr/bin/env} or \texttt{PATH="/usr/bin:/bin"}).\\
 typeset -U path PATH & (zsh) Keep \texttt{PATH} and its linked array \texttt{path} automatically free of duplicate directories!\\
 \end{optiontable}
 
@@ -147,6 +151,10 @@ $ printenv APP_MODE
 exported
 $ ./bin/greet-cli
 greet-cli running in mode: exported
+$ env -u APP_MODE ./bin/greet-cli
+greet-cli running in mode: default
+$ env -i ./bin/greet-cli
+greet-cli running in mode: default
 $ unset APP_MODE
 $ (
     typeset -U path PATH
@@ -162,8 +170,8 @@ greet-cli running in mode: default
 \begin{itemize}
   \item[1--3] \texttt{APP\_MODE} is not exported, so the child process \texttt{./bin/greet-cli} sees nothing and falls back to \texttt{default}.
   \item[4--5] Prefixing \texttt{VAR="val"} directly before a command exports \texttt{VAR} \emph{only} for that single command, leaving your shell clean afterwards.
-  \item[6--11] \texttt{export} promotes \texttt{APP\_MODE} into the environment (\texttt{printenv} confirms it), so \texttt{./bin/greet-cli} reads it; \texttt{unset} removes it.
-  \item[12--19] Runs inside a subshell \texttt{( ... )} so your outer \texttt{PATH} stays untouched. In zsh, \texttt{path} (lowercase) is an array automatically
+  \item[6--15] \texttt{export} promotes \texttt{APP\_MODE} into the environment (\texttt{printenv} confirms it), so \texttt{./bin/\allowbreak greet-cli} reads it. \texttt{env -u APP\_MODE} hides \texttt{APP\_MODE} from one child run without unsetting it in your shell, \texttt{env -i} runs the child with a completely blank environment, and \texttt{unset} deletes \texttt{APP\_MODE} altogether. (Note: bash tutorials sometimes un-export a variable with \texttt{export -n VAR}; in zsh that fails with \texttt{bad option: -n} --- use \texttt{typeset +x VAR} to demote a variable in zsh, or \texttt{unset VAR} to delete it in both shells.)
+  \item[16--23] Runs inside a subshell \texttt{( ... )} so your outer \texttt{PATH} stays untouched. In zsh, \texttt{path} (lowercase) is an array automatically
         synchronised with \texttt{PATH} (uppercase)! \texttt{typeset -U path PATH} removes duplicates, and \texttt{path=("\$PWD/bin" \$path)} prepends \texttt{bin} cleanly so \texttt{greet-cli} runs by name without \texttt{./bin/}.
 \end{itemize}
 
@@ -200,7 +208,7 @@ $ unalias ll ls
   \item[1--5] Defines \texttt{ll} for long, human-readable, type-marked (\texttt{-F}), coloured (\texttt{-G}) listings. Notice \textbf{no spaces around \texttt{=}} and single quotes around the expansion.
   \item[6--8] It is safe for an alias to wrap the same command name (\texttt{ls='ls -FG'}); zsh prevents infinite recursion automatically.
   \item[9--10] Prefixing a backslash (\texttt{\textbackslash ls}) or writing \texttt{command ls} skips alias lookup for that single call --- vital when you have \texttt{alias cp='cp -i'} and deliberately want raw \texttt{cp} once.
-  \item[11] Removes both temporary aliases.
+  \item[11] Removes both temporary aliases. (Always use \textbf{single quotes} when an alias references a variable that should re-evaluate on each run: \texttt{alias here='echo "\$PWD"'} prints whichever folder you are in when you type \texttt{here}, whereas double-quoted \texttt{alias pinned="echo \$PWD"} freezes \texttt{\$PWD} to the folder where the alias was defined!)
 \end{itemize}
 
 \subsection{Shell functions}
@@ -305,7 +313,7 @@ EDITOR=vim
 \begin{itemize}
   \item[Script 2--4] Deduplicates \texttt{PATH} and prepends user and Apple silicon Homebrew binaries. Even if you run \texttt{source \textasciitilde/.zshrc} five times, \texttt{typeset -U} prevents \texttt{PATH} from growing five duplicate copies!
   \item[Script 10--15] Increases zsh's tiny default history size to 20,000 lines, shares history across open tabs, skips consecutive duplicates, and enables \texttt{HIST\_IGNORE\_SPACE}: any command you type with a \textbf{leading space} will not be saved to disk (great when passing an occasional token!).
-  \item[Script 17--19] \texttt{AUTO\_CD} lets you type \texttt{..} or \texttt{src} to enter directories without typing \texttt{cd}; \texttt{INTERACTIVE\_COMMENTS} lets \texttt{\# comments} work when pasted interactively; \texttt{compinit} activates rich tab completions for Git, \texttt{ssh}, flags and more.
+  \item[Script 17--19] \texttt{AUTO\_CD} lets you type \texttt{..} or \texttt{src} to enter directories without typing \texttt{cd}; \texttt{INTERACTIVE\_\allowbreak COMMENTS} lets \texttt{\# comments} work when pasted interactively; \texttt{compinit} activates rich tab completions for Git, \texttt{ssh}, flags and more.
   \item[Script 22] zsh prompt escapes: \texttt{\%F\{cyan\}...\%f} sets foreground colour, \texttt{\%n} username, \texttt{\%2\textasciitilde} last two path components (with \texttt{\textasciitilde} for home), \texttt{\%\#} prints \texttt{\%} normally and \texttt{\#} as root.
   \item[Script 24--30] Defines everyday aliases (\texttt{ll}, \texttt{la}, coloured \texttt{grep}) and argument-taking helper functions (\texttt{mkcd}, \texttt{portwho}).
   \item[Session 1--11] Writes a minimal sandbox \texttt{zdot/.zshrc} and launches an isolated interactive \texttt{zsh} reading it via \texttt{ZDOTDIR}, confirming \texttt{EDITOR} and \texttt{PATH} work cleanly while leaving your real home directory untouched.
@@ -347,7 +355,7 @@ $ cd ~/terminal-practice/ch08-ex
 In \texttt{\textasciitilde/terminal-practice/ch08-ex}:
 (a) set a local shell variable \texttt{COURSE="CS204"} and prove with \texttt{zsh -c 'echo "child sees: \$COURSE"'} that a child shell cannot see it;
 (b) run that same child \texttt{zsh -c ...} passing \texttt{COURSE="one-time"} for \emph{only} that single command without exporting \texttt{COURSE} in your parent shell, and verify \texttt{printenv COURSE} is still empty;
-(c) export \texttt{COURSE}, confirm the child sees it, and finally remove \texttt{COURSE} with \texttt{unset}.
+(c) export \texttt{COURSE}, confirm the child sees it, then run that child once with \texttt{COURSE} hidden via \texttt{env -u} (while \texttt{COURSE} stays exported in your shell), and finally remove \texttt{COURSE} with \texttt{unset}.
 \end{exercise}
 
 \begin{exercise}{Easy}{c8e2}{Inspecting and deduplicating PATH}
@@ -414,13 +422,14 @@ Build and validate a complete, modular zsh configuration inside \texttt{\textasc
 \normalfont\textbf{Command / setting} & \textbf{What it does}\\
 \cheatgroup{Variables and environment}
 VAR="val" \textrm{/} export VAR="val" & Local shell variable / exported to child processes\\
-VAR="val" cmd & Export \texttt{VAR} temporarily for \emph{one} command call\\
+VAR="val" cmd \textrm{/} env K=V cmd & Set variable temporarily for \emph{one} command call\\
+env -u VAR cmd \textrm{/} env -i cmd & Run \texttt{cmd} without \texttt{VAR} / with a completely empty environment\\
 printenv [VAR] \textrm{/} unset VAR & Inspect environment variable(s) / delete variable\\
 \cheatgroup{PATH management (zsh)}
 printf '\%s\textbackslash n' \$path & Print \texttt{PATH} entries cleanly, one per line\\
 typeset -U path PATH & Auto-remove duplicate directories from \texttt{PATH} (zsh)\\
 path=("\$HOME/.local/bin" \$path) & Prepend folder safely (never use \texttt{"\textasciitilde/..."} inside double quotes!)\\
-export PATH="/usr/bin:/bin:/usr/sbin:/sbin" & Emergency recovery if \texttt{PATH} was overwritten\\
+export PATH="/usr/bin:/bin:\allowbreak/usr/sbin:/sbin" & Emergency recovery if \texttt{PATH} was overwritten\\
 \cheatgroup{zsh startup files on macOS}
 \textasciitilde/.zshenv & Every zsh run (keep empty/tiny; never print output!)\\
 \textasciitilde/.zprofile & Login shells (macOS Terminal opens every tab as a login shell)\\

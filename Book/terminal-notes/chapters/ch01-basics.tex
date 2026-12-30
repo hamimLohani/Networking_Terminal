@@ -251,15 +251,16 @@ a date string, BSD uses \texttt{date -j -f "\%Y-\%m-\%d" 2027-01-15 +\%A}.
 \cmdpart{Syntax}
 \begin{lstlisting}
 sw_vers [-productVersion]
-uname [-a] [-m] [-r] [-s]
+uname [-a] [-s] [-n] [-r] [-v] [-m] [-p]
 \end{lstlisting}
 
 \cmdpart{Key options}
 \begin{optiontable}
 sw\_vers -productVersion & Print only the macOS version number (macOS only).\\
-uname -s & Kernel name (\texttt{Darwin} on macOS, \texttt{Linux} on Linux).\\
-uname -m & Machine architecture: \texttt{arm64} (Apple silicon) or \texttt{x86\_64} (Intel).\\
-uname -a & Everything.\\
+uname -s / -n & Kernel name (\texttt{Darwin} on macOS, \texttt{Linux} on Linux) / network node hostname.\\
+uname -r / -v & Darwin kernel release number / full kernel build version string.\\
+uname -m / -p & Machine hardware (\texttt{arm64} or \texttt{x86\_64}) / processor family (\texttt{arm} or \texttt{i386}).\\
+uname -a & Everything combined on one line.\\
 \end{optiontable}
 
 \cmdpart{Worked example}
@@ -286,7 +287,8 @@ arm64
 
 \subsection{\texttt{clear} and \texttt{exit}}
 
-\texttt{clear} wipes the screen (the shortcut \key{Ctrl}+\key{L} does the same and keeps what you were typing).
+\texttt{clear} wipes the visible terminal screen (the shortcut \key{Ctrl}+\key{L} does the same and keeps whatever command you are currently typing).
+Passing \texttt{clear -x} clears the visible screen \emph{without} erasing your terminal's scrollback buffer, so you can still scroll up to read earlier output.
 \texttt{exit} ends the shell; the tab or window then closes (or shows
 ``Process completed'', depending on Terminal's settings). \key{Ctrl}+\key{D} on an empty line
 does the same thing: it sends ``end of input''.
@@ -325,6 +327,7 @@ history [first]       # zsh: list history from entry number 'first'
 \begin{optiontable}
 history & zsh: show the last 16 entries. bash: show everything.\\
 history 1 & zsh: show the whole history, starting from entry 1.\\
+history 1 | grep word & Filter your complete zsh history for \texttt{word} (bash uses \texttt{history | grep word}).\\
 history -i & zsh: include date and time of each entry (if timestamps are saved).\\
 fc -l -5 & Show the last five commands (works in zsh and bash).\\
 \end{optiontable}
@@ -353,6 +356,7 @@ Press \key{Ctrl}+\key{R} and start typing any part of an old command. Press
 \key{Ctrl}+\key{R} again to go further back, \key{Return} to run the match, or an arrow key to
 edit it first. \key{Up} and \key{Down} walk through history one entry at a time.
 In Chapter~\ref{ch:productivity}, \texttt{fzf} turns this into a fuzzy, interactive search.
+(Note: Linux tutorials clear in-memory history with \texttt{history -c}, which is bash-only; in zsh, \texttt{fc -p} switches the current tab to a fresh temporary history list, and \texttt{HIST\_IGNORE\_SPACE} in Chapter~\ref{ch:config} keeps space-prefixed commands out of history automatically.)
 \end{tipbox}
 
 \subsection{Keyboard shortcuts for the command line}
@@ -778,7 +782,7 @@ uname -sm & Kernel and architecture (Darwin arm64)\\
 date +\%Y-\%m-\%d & Today in ISO format\\
 date -v+1d & Tomorrow (BSD; GNU uses -d tomorrow)\\
 cal & This month's calendar\\
-clear \textrm{or} Ctrl-L & Clear the screen\\
+clear / clear -x \textrm{or} Ctrl-L & Clear screen / clear keeping scrollback\\
 exit \textrm{or} Ctrl-D & Close the shell\\
 \cheatgroup{Command anatomy}
 cmd -a -b arg & Short options, then arguments\\

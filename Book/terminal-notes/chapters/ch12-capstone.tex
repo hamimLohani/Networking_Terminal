@@ -164,9 +164,9 @@ else
     printf '%s\n' "$summary"
 fi
 
-err_int="$(awk -F'[:,]' '{ printf "%d", $6 }' <<< "$summary")"
-if (( err_int > threshold )); then
-    printf 'ALERT: 5xx rate (%d%%) exceeds threshold (%d%%)!\n' "$err_int" "$threshold" >&2
+err_pct="$(awk -F'[:,]' '{ print $6 }' <<< "$summary")"
+if awk -v p="$err_pct" -v t="$threshold" 'BEGIN { exit !(p + 0 > t + 0) }'; then
+    printf 'ALERT: 5xx rate (%s%%) exceeds threshold (%d%%)!\n' "$err_pct" "$threshold" >&2
     exit 2
 fi
 \end{lstlisting}
@@ -182,7 +182,7 @@ $ ./logwatch.sh -t 20 logs
   "avg_ms": 395.3,
   "max_ms": 1410
 }
-ALERT: 5xx rate (33%) exceeds threshold (20%)!
+ALERT: 5xx rate (33.3%) exceeds threshold (20%)!
 $ echo $?
 2
 \end{lstlisting}
@@ -209,9 +209,14 @@ with \texttt{curl -fsS} (cleaning up the test server via \texttt{trap}!), and \e
 set -euo pipefail
 
 test_pid=""
+stage_dir=""
+deployed=0
 cleanup() {
     if [[ -n "${test_pid:-}" ]] && kill -0 "$test_pid" 2>/dev/null; then
         kill "$test_pid" 2>/dev/null || true
+    fi
+    if (( deployed == 0 )) && [[ -n "${stage_dir:-}" && -d "$stage_dir" ]]; then
+        rm -rf -- "$stage_dir"
     fi
 }
 trap cleanup EXIT
@@ -225,8 +230,8 @@ root_dir="${3:?Usage: ${0##*/} RELEASE_ID SRC_DIR DEPLOY_ROOT}"
 
 [[ -d "$src_dir" ]] || die "Source not found: $src_dir"
 mkdir -p "$root_dir/releases"
+[[ ! -e "$root_dir/releases/$rel_id" ]] || die "Release $rel_id already exists"
 stage_dir="$root_dir/releases/$rel_id"
-[[ ! -e "$stage_dir" ]] || die "Release $rel_id already exists"
 
 rsync -a --exclude='.DS_Store' --exclude='*.tmp' "$src_dir/" "$stage_dir/"
 log "Staged files into $stage_dir"
@@ -240,6 +245,7 @@ grep -q '"status":"ok"' <<< "$health" || die "Unhealthy payload: $health"
 log "Smoke test passed: $health"
 
 ln -sfh "releases/$rel_id" "$root_dir/current"
+deployed=1
 log "LIVE -> $(readlink "$root_dir/current")"
 \end{lstlisting}
 
@@ -260,16 +266,16 @@ releases/20261229-v1
 
 \cmdpart{Line by line}
 \begin{itemize}
-  \item[Script 4--10] \texttt{\$!} captures the background PID of the smoke-test web server; \texttt{kill -0 "\$test\_pid"} checks whether it is still alive before sending \texttt{SIGTERM} inside \texttt{cleanup}.
-  \item[Script 24--36] Stages with \texttt{rsync -a} (note the trailing slashes!), smoke-tests \texttt{/health.json} over local HTTP, and only then flips \texttt{current} atomically via \texttt{ln -sfh}.
-  \item[Session 6--11] When \texttt{v2-bad} fails its health check, the script aborts, \texttt{trap} stops the temporary Python server automatically, and \texttt{readlink deploy-root/current} proves \textbf{\texttt{v1} stayed live without a millisecond of downtime}!
+  \item[Script 4--15] \texttt{\$!} captures the background PID of the smoke-test web server; \texttt{kill -0 "\$test\_pid"} checks whether it is still alive before sending \texttt{SIGTERM} inside \texttt{cleanup}, and \texttt{(( deployed == 0 ))} cleans up any failed staging directory automatically.
+  \item[Script 29--42] Stages with \texttt{rsync -a} (note the trailing slashes!), smoke-tests \texttt{/health.json} over local HTTP, and only then flips \texttt{current} atomically via \texttt{ln -sfh}.
+  \item[Session 6--11] When \texttt{v2-bad} fails its health check, the script aborts, \texttt{trap} stops the temporary Python server and removes the failed staging folder automatically, and \texttt{readlink deploy-root/current} proves \textbf{\texttt{v1} stayed live without a millisecond of downtime}!
 \end{itemize}
 
 %% ------------------------------------------------------------
 \section{Capstone 3: Automated Git Pre-Commit Quality Gate}
 
 \subsection*{Goal and design}
-Every Git repository has a \texttt{.git/hooks/} folder. If an executable file named \texttt{.git/hooks/pre-commit} exists, Git runs it
+Every Git repository has a \texttt{.git/hooks/} folder. If an executable file named \texttt{.git/\allowbreak hooks/\allowbreak pre-commit} exists, Git runs it
 automatically every time you type \texttt{git commit}: if it exits \texttt{0}, the commit proceeds; if it exits non-zero, Git aborts the commit before history is polluted!
 
 \cmdpart{Complete hook (\texttt{pre-commit})}
@@ -365,7 +371,7 @@ $ touch widget/.DS_Store widget/cache/temp.tmp
 \end{lstlisting}
 Write commands to:
 (a) create \texttt{widget-1.0.0.tar.gz} excluding \texttt{.DS\_Store}, \texttt{cache/} and \texttt{*.tmp}, suppressing macOS \texttt{.\_*} AppleDouble files;
-(b) list the archive's contents with \texttt{tar -tzf} to prove only clean paths are inside;
+(b) list the archive's contents with \texttt{COPYFILE\_DISABLE=1 tar -tzf} to prove only clean paths (and zero \texttt{.\_*} files) are inside;
 (c) generate \texttt{widget-1.0.0.tar.gz.sha256}, verify it with \texttt{shasum -a 256 -c}, and extract into a fresh \texttt{verify-out/} folder.
 \end{exercise}
 
@@ -414,8 +420,8 @@ Put every chapter of this book together inside \texttt{\textasciitilde/terminal-
     \begin{itemize}
       \item clones \texttt{REMOTE\_GIT} freshly into a \texttt{mktemp -d} build workspace (cleaned automatically by \texttt{trap});
       \item reads \texttt{service} and \texttt{version} from \texttt{config.json} (using \texttt{jq -r} or \texttt{python3}), verifying all expected files exist;
-      \item packages \texttt{public/} + \texttt{config.json} into \texttt{WORK\_ROOT/\allowbreak artifacts/\allowbreak <service>-<version>.tar.gz} (with \texttt{COPYFILE\_DISABLE=1}) + \texttt{.sha256};
-      \item verifies the \texttt{.sha256} digest, extracts into \texttt{WORK\_ROOT/releases/<service>-<version>/}, smoke-tests \texttt{health.json} over local HTTP on a temporary port, atomically flips \texttt{WORK\_ROOT/current}, and appends a JSON audit record (\texttt{timestamp}, \texttt{commit}, \texttt{version}, \texttt{sha256}) to \texttt{WORK\_ROOT/deployments.jsonl}!
+      \item packages \texttt{public/} + \texttt{config.json} into \texttt{WORK\_ROOT/\allowbreak artifacts/\allowbreak <service>-\allowbreak <version>.tar.gz} (with \texttt{COPYFILE\_DISABLE=1}) + \texttt{.sha256};
+      \item verifies the \texttt{.sha256} digest, extracts into \texttt{WORK\_ROOT/\allowbreak releases/\allowbreak <service>-\allowbreak <version>/}, smoke-tests \texttt{health.json} over local HTTP on a temporary port, atomically flips \texttt{WORK\_ROOT/current}, and appends a JSON audit record (\texttt{timestamp}, \texttt{commit}, \texttt{version}, \texttt{sha256}) to \texttt{WORK\_ROOT/deployments.jsonl}!
     \end{itemize}
 \end{enumerate}
 Commit \texttt{1.0.0} in \texttt{service-dev/}, push to \texttt{remote.git}, run \texttt{./ci-pipeline.sh -n} (dry run) and real \texttt{./ci-pipeline.sh}, then bump to \texttt{1.1.0}, push, re-run \texttt{./ci-pipeline.sh}, and inspect \texttt{WORK\_ROOT/current} and \texttt{WORK\_ROOT/deployments.jsonl}!

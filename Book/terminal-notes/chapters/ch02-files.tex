@@ -9,11 +9,12 @@ By the end of this chapter you will be able to:
 \begin{itemize}
   \item describe the macOS file system tree and the important directories in it;
   \item tell absolute paths from relative paths and use \texttt{.}, \texttt{..}, \texttt{\textasciitilde} and \texttt{-};
-  \item move around with \cmd{cd}, \cmd{pwd}, \cmd{pushd} and \cmd{popd};
+  \item move around with \cmd{cd}, \cmd{pwd}, \cmd{pushd} and \cmd{popd}, and split paths with \cmd{basename} and \cmd{dirname};
   \item list files with \cmd{ls} and read its long format;
   \item create, copy, move, rename and delete files and directories safely;
   \item use wildcards (globs) and brace expansion to work on many files at once;
-  \item create symbolic links and inspect files with \cmd{file}, \cmd{stat}, \cmd{du} and \cmd{df};
+  \item create symbolic and hard links, and inspect files with \cmd{file}, \cmd{stat}, \cmd{du} and \cmd{df};
+  \item compress files and bundle directory archives with \cmd{gzip}, \cmd{gunzip} and \cmd{tar};
   \item bridge the terminal and the Finder with \cmd{open}.
 \end{itemize}
 \end{goalsbox}
@@ -62,7 +63,7 @@ A \textbf{path} names a location in the tree.
 
 \begin{description}
   \item[Absolute path] starts with \texttt{/} and is spelled out from the root:
-    \texttt{/Users/student/Documents/cv.pdf}. It means the same thing no matter where you are.
+    \texttt{/Users/\allowbreak student/\allowbreak Documents/\allowbreak cv.pdf}. It means the same thing no matter where you are.
   \item[Relative path] does \emph{not} start with \texttt{/} and is interpreted from the
     \textbf{current working directory}: if you are in \texttt{/Users/student}, then
     \texttt{Documents/cv.pdf} refers to the same file as above.
@@ -240,6 +241,46 @@ $ popd
   \item[3--4] A second \texttt{pushd} adds another entry.
   \item[5--8] \texttt{dirs -v} lists the stack with index numbers; entry 0 is where you are now.
   \item[9--12] Each \texttt{popd} removes the top entry and returns to the next one --- useful in scripts that must return to where they started.
+\end{itemize}
+
+\subsection{\texttt{basename} and \texttt{dirname} --- split a path into name and folder}
+
+When you have a path string (in a command substitution or script), \texttt{basename} extracts the final filename or folder component, and \texttt{dirname} extracts the parent directory leading up to it. Neither command touches the disk --- they operate purely on the path string you give them.
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+basename path [suffix]
+basename [-s suffix] [-a] path ...
+dirname path ...
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+basename path .ext & Strip both leading directories \emph{and} trailing \texttt{.ext} from \texttt{path}.\\
+-s .ext & Strip suffix \texttt{.ext} from one or more paths (implies \texttt{-a}).\\
+-a & Treat every argument as a path (so you can process several paths in one call).\\
+\end{optiontable}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ basename /Users/student/Documents/report.pdf
+report.pdf
+$ basename /Users/student/Documents/report.pdf .pdf
+report
+$ basename /Users/student/Documents/
+Documents
+$ dirname /Users/student/Documents/report.pdf
+/Users/student/Documents
+$ dirname README.md
+.
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--2] Strips everything up to the last \texttt{/}, returning \texttt{report.pdf}.
+  \item[3--4] Passing \texttt{.pdf} as the second argument also strips the file extension --- handy when converting \texttt{photo.png} to \texttt{photo.jpg}.
+  \item[5--6] Trailing slashes on directory paths are ignored cleanly, returning \texttt{Documents}.
+  \item[7--10] \texttt{dirname} returns the containing folder; when given a bare filename with no slash (\texttt{README.md}), it returns \texttt{.} (the current directory). (In Chapter~\ref{ch:scripting} you will also meet pure-shell equivalents \texttt{\$\{p\#\#*/\}} and \texttt{\$\{p\%/*\}}.)
 \end{itemize}
 
 %% ------------------------------------------------------------
@@ -703,6 +744,14 @@ $ mv project/docs/guide.md project/docs/manual.md
 $ cat guide-link.md
 cat: guide-link.md: No such file or directory
 $ mv project/docs/manual.md project/docs/guide.md
+$ echo "pasta" > recipes.txt
+$ ln recipes.txt recipes-hard.txt
+$ ls -l recipes.txt recipes-hard.txt
+-rw-r--r--  2 student  staff  6 Dec 29 18:31 recipes-hard.txt
+-rw-r--r--  2 student  staff  6 Dec 29 18:31 recipes.txt
+$ rm recipes.txt && cat recipes-hard.txt
+pasta
+$ rm recipes-hard.txt
 \end{lstlisting}
 
 \cmdpart{Line by line}
@@ -712,6 +761,7 @@ $ mv project/docs/manual.md project/docs/guide.md
   \item[4--6] Writing to the target and reading through the link shows the same content.
   \item[7--9] Renaming the target breaks the link: it still points to the old path (a \emph{dangling} link).
   \item[10] Putting the target back repairs the link.
+  \item[11--18] \textbf{Hard link comparison:} \texttt{ln} without \texttt{-s} creates a second directory entry pointing straight at the \emph{same} underlying data (notice the link count column jumps from \texttt{1} to \texttt{2}!). Editing either updates both, and deleting \texttt{recipes.txt} does \emph{not} break \texttt{recipes-hard.txt}: the data stays on disk until the last hard link is removed. Unlike symlinks (\texttt{ln -s}), hard links cannot link directories or span across different disks/volumes.
 \end{itemize}
 
 \begin{notebox}[Note: Relative link targets]
@@ -833,6 +883,100 @@ Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
 (\texttt{sort -h} understands \texttt{K}, \texttt{M}, \texttt{G}; see Chapter~\ref{ch:text}).
 For a graphical view, \texttt{brew install ncdu} gives an interactive browser.
 \end{tipbox}
+
+%% ------------------------------------------------------------
+\section{Compressing and archiving: \texttt{gzip}, \texttt{gunzip} and \texttt{tar}}
+
+Unix separates \textbf{archiving} (packing many files and folders into one single \texttt{.tar} bundle) from \textbf{compression} (shrinking one file's bytes with \texttt{gzip} into \texttt{.gz}). Together they produce the ubiquitous \texttt{.tar.gz} (or \texttt{.tgz}) archive.
+
+\subsection{\texttt{gzip} and \texttt{gunzip} --- compress and decompress single files}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+gzip [-k] [-v] [-c] [-d] [-1..-9] [-r] file ...
+gunzip [-k] [-c] file.gz ...          # same as: gzip -d
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-k & \textbf{Keep} the input file instead of deleting it after (de)compression.\\
+-c & Write compressed/decompressed data to \texttt{stdout}, leaving original files untouched.\\
+-d & Decompress a \texttt{.gz} file (identical to running \texttt{gunzip}).\\
+-v & Verbose: print the compression percentage achieved.\\
+-1 .. -9 & Compression speed vs ratio: \texttt{-1} fastest, \texttt{-9} smallest file (default is \texttt{-6}).\\
+-r & Walk a directory recursively and compress \emph{each individual file} in place (does \emph{not} bundle them into one file --- use \texttt{tar -czf} for that!).\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: plain \texttt{gzip} and \texttt{gunzip} replace the input file]
+By default, \texttt{gzip report.log} creates \texttt{report.log.gz} and \textbf{deletes \texttt{report.log}}; similarly, \texttt{gunzip report.log.gz} restores \texttt{report.log} and deletes \texttt{report.log.gz} (and can overwrite an existing file when forced). Pass \textbf{\texttt{-k}} (keep) or redirect with \textbf{\texttt{-c}} whenever you want both files!
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ seq 1 200 > sample-log.txt
+$ gzip -kv sample-log.txt
+sample-log.txt:    47.3% -- replaced with sample-log.txt.gz
+$ ls -l sample-log.txt*
+-rw-r--r--  1 student  staff  692 Dec 29 18:35 sample-log.txt
+-rw-r--r--  1 student  staff  364 Dec 29 18:35 sample-log.txt.gz
+$ gunzip -c sample-log.txt.gz | head -n 3
+1
+2
+3
+$ rm sample-log.txt && gunzip sample-log.txt.gz
+$ ls sample-log.txt*
+sample-log.txt
+$ rm sample-log.txt
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Writes 200 lines into \texttt{sample-log.txt} (692 bytes) and compresses it with \texttt{-kv}: \texttt{-v} shows the space saved, and \texttt{-k} keeps the original \texttt{sample-log.txt} alongside the 364-byte \texttt{sample-log.txt.gz} (despite Apple \texttt{gzip}'s wording ``replaced with'').
+  \item[7--10] \texttt{gunzip -c} streams the decompressed text to \texttt{stdout} without touching \texttt{sample-log.txt.gz} on disk (\texttt{gunzip -c a.gz > copy.txt} extracts to a custom filename!).
+  \item[11--14] Removing the plain file and running \texttt{gunzip sample-log.txt.gz} unpacks \texttt{sample-log.txt} and removes the \texttt{.gz} file; line 14 tidies up.
+\end{itemize}
+
+\subsection{\texttt{tar} --- bundle files and folders into \texttt{.tar} and \texttt{.tar.gz} archives}
+
+\cmdpart{Syntax}
+\begin{lstlisting}
+tar -cf archive.tar path ...                  # create uncompressed .tar
+tar -czf archive.tar.gz path ...              # create gzip-compressed .tar.gz
+tar -tf archive.tar[.gz]                      # list contents safely without extracting
+tar -xf archive.tar[.gz] [-C target_dir]      # extract (auto-detects gzip!)
+\end{lstlisting}
+
+\cmdpart{Key options}
+\begin{optiontable}
+-c / -t / -x & \textbf{C}reate archive / list (\textbf{t}able of contents) / e\textbf{x}tract archive.\\
+-f FILE & Archive filename (must come right before \texttt{FILE}, e.g. \texttt{-czf out.tar.gz}).\\
+-z & Compress or decompress with \texttt{gzip} (\texttt{tar -xf} auto-detects \texttt{.gz} on extraction!).\\
+-C DIR & Change into \texttt{DIR} before creating or extracting.\\
+\end{optiontable}
+
+\begin{warningbox}[Warning: \texttt{tar -xf} overwrites matching files silently]
+Unlike \texttt{gzip}, \texttt{tar -czf} leaves your source files intact when creating an archive, \emph{but} \texttt{tar -xf} overwrites any matching paths in the destination directory without asking. Always inspect an archive first with \texttt{tar -tf} and extract into a fresh directory via \texttt{-C}!
+\end{warningbox}
+
+\cmdpart{Worked example}
+\begin{lstlisting}[style=numbered]
+$ tar -czf project-backup.tar.gz project
+$ tar -tf project-backup.tar.gz | head -n 4
+project/
+project/.env
+project/README.md
+project/docs/
+$ mkdir unpacked && tar -xf project-backup.tar.gz -C unpacked
+$ ls unpacked/project
+README.md docs      src       tests
+$ rm -r unpacked project-backup.tar.gz
+\end{lstlisting}
+
+\cmdpart{Line by line}
+\begin{itemize}
+  \item[1--6] Packs the entire \texttt{project} tree into one compressed \texttt{project-backup.tar.gz} and previews its paths safely with \texttt{tar -tf}. (When shipping macOS tarballs to Linux servers, prefix \texttt{COPYFILE\_DISABLE=1} to omit macOS \texttt{.\_*} extended-attribute files; see Chapter~\ref{ch:capstone}.)
+  \item[7--10] Extracts into an isolated \texttt{unpacked/} folder using \texttt{-C} (\texttt{tar -xf} detects gzip compression automatically!) and cleans up the scratch copy.
+\end{itemize}
 
 %% ------------------------------------------------------------
 \section{Bridging terminal and Finder: \texttt{open}}
@@ -1025,49 +1169,52 @@ in one command; never overwrite anything (use the no-clobber option); preview ea
 handle the file name with spaces correctly; finish by showing the result with \texttt{ls -R}.
 \end{exercise}
 
+\begin{exercise}{Medium}{c2e9}{Path splitting, compression and tarballs}
+Set up:
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch02-ex/e9/notes
+$ cd ~/terminal-practice/ch02-ex/e9
+$ seq 1 300 > notes/numbers.log
+$ echo "# Study Summary" > notes/summary.md
+\end{lstlisting}
+(a) Given the path string \texttt{/Users/student/backups/2026-q4.tar.gz}, print (i) its parent directory, (ii) its filename, and (iii) its filename with \texttt{.tar.gz} stripped, using \texttt{dirname} and \texttt{basename}.
+(b) Compress \texttt{notes/numbers.log} with \texttt{gzip} while \emph{keeping} the original file and displaying the compression percentage, then inspect the first 3 lines of \texttt{notes/numbers.log.gz} without deleting the \texttt{.gz} file.
+(c) Bundle the \texttt{notes} folder into \texttt{notes-archive.tar.gz}, list its contents without extracting, and extract it into a fresh \texttt{restored/} directory.
+\end{exercise}
+
 %% ------------------------------------------------------------
 \begin{cheatsheet}{Navigation and Files}
-\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.36\linewidth} X@{}}
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{0.38\linewidth} X@{}}
 \toprule
 \normalfont\textbf{Command} & \textbf{What it does}\\
 \cheatgroup{Where am I, where can I go}
 pwd \textrm{/} pwd -P & Current directory / with symlinks resolved\\
-cd dir \textrm{/} cd .. \textrm{/} cd & Enter dir / go up / go home\\
-cd - & Back to the previous directory\\
+cd dir \textrm{/} cd .. \textrm{/} cd \textrm{/} cd - & Enter dir / go up / go home / previous directory\\
 pushd dir \textrm{/} popd \textrm{/} dirs -v & Directory stack\\
+basename p [.ext] \textrm{/} dirname p & Filename part (optionally strip \texttt{.ext}) / parent folder\\
 \cheatgroup{Listing}
-ls -lA & Long list, hidden files, no . and ..\\
+ls -lA \textrm{/} ls -ld dir & Hidden files (no \texttt{.}/\texttt{..}) / directory itself\\
 ls -lhS \textrm{/} ls -lt \textrm{/} ls -ltr & By size / newest first / oldest first\\
-ls -ld dir & The directory itself, not its contents\\
-ls -F \textrm{/} ls -G & Type markers / colour (BSD)\\
-ls -R & Recursive listing\\
-\cheatgroup{Create}
-mkdir -p a/b/c & Make nested directories\\
-mkdir -p p/\{src,docs\} & Brace expansion: several at once\\
-touch f & Create empty file / update timestamp\\
-touch -t 202601011200 f & Set a specific timestamp\\
-\cheatgroup{Copy, move, delete}
+ls -F \textrm{/} ls -G \textrm{/} ls -R & Type markers / colour (BSD) / recursive\\
+\cheatgroup{Create, copy, move, delete}
+mkdir -p a/b \textrm{/} p/\{src,docs\} & Make nested / brace-expanded directories\\
+touch f \textrm{/} touch -t YYYYMMDDhhmm f & Create empty file / set timestamp\\
 cp -i src dst & Copy, ask before overwriting\\
 cp -R dir dst \textrm{/} cp -R dir/ dst & Copy folder into dst / copy its contents (BSD)\\
 mv -n old new & Move or rename, never overwrite\\
-rm -i file & Delete with confirmation (permanent!)\\
-rm -rI dir & Delete a tree, ask once (permanent!)\\
-rmdir dir & Remove an empty directory\\
+rm -i f \textrm{/} rm -rI dir \textrm{/} rmdir d & Delete file / tree (permanent!) / empty dir\\
 \cheatgroup{Globs and expansion}
-* \textrm{/} ? \textrm{/} [a-z] \textrm{/} [!0-9] & Any chars / one char / set / not in set\\
-**/*.py & Any depth (zsh)\\
-f\{1..3\}.txt & f1.txt f2.txt f3.txt\\
-echo rm *.log & Preview a glob before acting\\
-\cheatgroup{Links and inspection}
-ln -s target link & Symbolic link (target first)\\
-ln -sfh new link & Repoint an existing link (BSD)\\
-file f & Detect file type from content\\
-stat -x f \textrm{/} stat -f \%z f & Details / size in bytes (macOS)\\
-du -sh dir \textrm{/} du -h -d 1 & Size of dir / per subfolder\\
-df -h & Free disk space\\
+* \textrm{/} ? \textrm{/} [a-z] \textrm{/} [!0-9] \textrm{/} **/*.py & Wildcards / recursive glob (zsh)\\
+f\{1..3\}.txt \textrm{/} echo rm *.log & Sequence expansion / preview glob safely\\
+\cheatgroup{Links, inspection and compression}
+ln -s target link \textrm{/} ln orig hard & Symbolic link (\texttt{-sfh} repoints) / hard link\\
+file f \textrm{/} stat -x f \textrm{/} stat -f \%z f & File type / details / size in bytes (macOS)\\
+du -sh dir \textrm{/} du -h -d 1 \textrm{/} df -h & Folder size / per subfolder / free disk space\\
+gzip -kv f \textrm{/} gunzip -c f.gz & Compress keeping \texttt{f} / stream decompressed stdout\\
+tar -czf a.tar.gz dir \textrm{/} tar -tf a.tar.gz & Create \texttt{.tar.gz} bundle / list archive contents\\
+tar -xf a.tar.gz -C out/ & Extract archive into \texttt{out/}\\
 \cheatgroup{macOS helpers}
-open . \textrm{/} open -R f & Finder here / reveal file\\
-open -a "App" f & Open with a given application\\
+open . \textrm{/} open -R f \textrm{/} open -a "App" f & Finder here / reveal file / open with App\\
 \bottomrule
 \end{tabularx}
 \end{cheatsheet}

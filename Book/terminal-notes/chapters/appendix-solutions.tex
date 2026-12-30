@@ -183,6 +183,20 @@ $ ls -R
 \end{lstlisting}
 \textbf{Explanation:} Notice how \texttt{*.png} handles \texttt{"Screen Shot 2026-12-01.png"} automatically! Why? Because the shell expands globs \emph{after} splitting words on spaces, passing \texttt{Screen Shot 2026-12-01.png} as a single intact argument to \texttt{mv}. Finally, because directories \texttt{Documents}, \texttt{Images}, \texttt{Installers} and \texttt{Other} contain no dot, \texttt{mv -n *.* Other/} cleanly sweeps up the remaining files (\texttt{song.mp3} and \texttt{archive.zip}) without trying to move the folders into \texttt{Other/}!
 
+\solution{c2e9}{Path splitting, compression and tarballs}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch02-ex/e9
+$ dirname /Users/student/backups/2026-q4.tar.gz               # (a-i)   /Users/student/backups
+$ basename /Users/student/backups/2026-q4.tar.gz              # (a-ii)  2026-q4.tar.gz
+$ basename /Users/student/backups/2026-q4.tar.gz .tar.gz      # (a-iii) 2026-q4
+$ gzip -kv notes/numbers.log                                  # (b) keeps numbers.log + creates numbers.log.gz
+$ gunzip -c notes/numbers.log.gz | head -n 3                  # (b) streams lines 1..3 without deleting .gz
+$ tar -czf notes-archive.tar.gz notes                         # (c) create compressed tarball
+$ tar -tf notes-archive.tar.gz                                # (c) preview paths safely
+$ mkdir -p restored && tar -xf notes-archive.tar.gz -C restored   # (c) extract into restored/
+\end{lstlisting}
+\textbf{Explanation:} \texttt{dirname} and \texttt{basename} manipulate path strings without touching disk. Passing \texttt{-k} prevents \texttt{gzip} from deleting \texttt{numbers.log}, \texttt{gunzip -c} streams decompressed bytes to \texttt{stdout}, and \texttt{tar -xf ... -C restored} unpacks the archive cleanly into an isolated target directory.
+
 %% ============================================================
 \section{Chapter 3 Solutions: Viewing, Searching and Finding}
 
@@ -192,7 +206,7 @@ $ cd ~/terminal-practice/ch03-ex
 $ head -n 4 server.log                # (a) first 4 lines
 $ tail -n 1 numbers.txt               # (b) last line (200)
 $ tail -n +196 numbers.txt            # (c) lines 196..200 inclusive
-$ wc src/app.py                       # (d) lines, words, bytes (10, 29, 217)
+$ wc src/app.py                       # (d) lines, words, bytes (10, 27, 195)
 $ wc -l src/*.py                      # (e) line count per .py file + total
 \end{lstlisting}
 \textbf{Explanation:} \texttt{tail -n 5} counts backward from the end, whereas \texttt{tail -n +196} (with a leading \texttt{+}) starts at line 196 from the top. Passing multiple files to \texttt{wc -l} prints each file's count and an automatic \texttt{total} row.
@@ -435,7 +449,7 @@ $ find . -name '*.md' -print0 | xargs -0 -t -I {} cp {} {}.bak     # (b) 2. trac
 \begin{lstlisting}
 $ cd ~/terminal-practice/ch05-ex/e7
 $ find pkg -type f -name '*.py' -print0 | xargs -0 -I {} wc -l {} | sort -nr          # (a) per-file sorted
-$ find pkg -type f -name '*.py' -print0 | xargs -0 wc -l | awk '$2 != \"total\" { s += $1 } END { print s + 0 }'  # (b) 13
+$ find pkg -type f -name '*.py' -print0 | xargs -0 wc -l | awk '!(NF == 2 && $2 == "total") { s += $1 } END { print s + 0 }'  # (b) 13
 \end{lstlisting}
 \textbf{Explanation:} In (a), running \texttt{wc -l} once per file via \texttt{-I \{\}} avoids \texttt{wc}'s multi-file \texttt{total} footer line so \texttt{sort -nr} ranks purely the files (\texttt{charge.py} 7, \texttt{login.py} 4, \texttt{token.py} 2, \texttt{extra helper.py} 0). Alternatively, \texttt{find pkg -type f -name '*.py' -print0 | xargs -0 wc -l | grep -v ' total\$' | sort -nr} runs way fewer processes; and summing counts across giant repositories scales cleanly via \texttt{find pkg -type f -name '*.py' -exec cat \{\} + | wc -l}.
 
@@ -457,6 +471,15 @@ $ awk -F'\t' '
   ' gateway.tsv | sort                                                                # (c) summary table
 \end{lstlisting}
 \textbf{Explanation:} Because \texttt{cut}'s default delimiter is already TAB, \texttt{cut -f2} needs no \texttt{-d} flag! In (c), \texttt{err[ep] + 0} turns unset array entries into \texttt{0} instead of empty strings, yielding \texttt{/v1/cart} (1 req, 0 5xx, 15.0ms), \texttt{/v1/checkout} (4 reqs, 2 5xx, 1013.8ms), and \texttt{/v1/products} (3 reqs, 0 5xx, 22.0ms).
+
+\solution{c5e9}{Auditing config and directory changes with diff}
+\begin{lstlisting}
+$ cd ~/terminal-practice/ch05-ex/e9
+$ diff -rq v1 v2                                                      # (a) db.conf differs; feature.flag only in v2
+$ diff -u -b v1/db.conf v2/db.conf                                    # (b) unified diff ignoring trailing-space noise (-b or -w)
+$ diff -y -W 50 --suppress-common-lines -b v1/db.conf v2/db.conf      # (c) side-by-side changed lines only
+\end{lstlisting}
+\textbf{Explanation:} \texttt{diff -rq} summarises an entire directory comparison in two lines; adding \texttt{-b} (or \texttt{-w}) suppresses the harmless trailing-space difference on \texttt{port = 5432} so only real semantic edits (\texttt{host} and \texttt{pool}) stand out. Remember in scripts under \texttt{set -e} that \texttt{diff} exits \texttt{1} whenever differences exist!
 
 %% ============================================================
 \section{Chapter 6 Solutions: Permissions, Users and Processes}
@@ -562,6 +585,20 @@ $ stat -f "%Lp %N" keys keys/deploy_ed25519   # (c) prints: 700 keys  and  600 k
 \end{lstlisting}
 \textbf{Explanation:} \texttt{lsof -ti :8910} (\texttt{-t} = terse, PIDs only!) is a huge time-saver on macOS when scripting port checks, though you should always inspect \texttt{lsof -i :8910} and \texttt{ps -p} interactively before killing a process. Locking down the directory to \texttt{700} and private key to \texttt{600} satisfies OpenSSH's strict permission check.
 
+\solution{c6e9}{Active sessions, hangup-proof jobs and cron schedules}
+\begin{lstlisting}
+$ mkdir -p ~/terminal-practice/ch06-ex/e9 && cd ~/terminal-practice/ch06-ex/e9
+$ who -aH                                                     # (a) all active logins with headers and PIDs
+$ who -aH am i                                                # (a) current terminal tab only
+$ nohup sh -c 'sleep 1; echo "indexer done"' > indexer.log 2>&1 &
+$ sleep 1.2 && cat indexer.log                                # (b) prints: indexer done
+$ cat > sample.cron <<'EOF'
+15 3 * * * /Users/student/bin/cleanup.sh
+0  9 * * 1 /Users/student/bin/report.sh >> /Users/student/report.log 2>&1
+EOF
+\end{lstlisting}
+\textbf{Explanation:} \texttt{who am i} identifies the controlling TTY of the current tab, while \texttt{nohup} shields a background command from \texttt{SIGHUP} on logout. In \texttt{crontab}, the five fields are \texttt{minute hour day-of-month month day-of-week}: leaving field 1 as \texttt{*} in \texttt{* */6 * * *} matches \emph{every minute} (\texttt{0..59}) whenever the hour is \texttt{0, 6, 12, 18} (240 runs/day instead of 4!) --- always specify a concrete minute such as \texttt{0 */6 * * *}.
+
 %% ============================================================
 \section{Chapter 7 Solutions: Networking and Remote Work}
 
@@ -570,8 +607,9 @@ $ stat -f "%Lp %N" keys keys/deploy_ed25519   # (c) prints: 700 keys  and  600 k
 $ ping -c 3 127.0.0.1                         # (a) 3 packets to loopback, then exit
 $ ipconfig getifaddr en0                      # (b) Wi-Fi IPv4 on macOS (replaces Linux: ip addr / hostname -I)
 $ dig +short A github.com                     # (c) IPv4 A record(s) only
+$ traceroute -q 1 -n -m 5 github.com          # (c) first 5 hops, 1 probe per hop, numeric IPs
 \end{lstlisting}
-\textbf{Explanation:} Without \texttt{-c 3}, Unix \texttt{ping} loops until interrupted. \texttt{ipconfig getifaddr en0} queries macOS's configuration daemon directly for a clean, script-friendly IP string.
+\textbf{Explanation:} Without \texttt{-c 3}, Unix \texttt{ping} loops until interrupted. \texttt{ipconfig getifaddr en0} queries macOS's configuration daemon directly for a clean, script-friendly IP string, and \texttt{traceroute -q 1 -n -m 5} maps the initial router hops rapidly without waiting on 3 probes per hop or slow reverse-DNS lookups.
 
 \solution{c7e2}{Inspecting HTTP with curl}
 \begin{lstlisting}
@@ -683,9 +721,10 @@ $ COURSE="one-time" zsh -c 'echo "child sees: [$COURSE]"'   # (b) child sees: [o
 $ printenv COURSE                                     # (b) empty (exit 1)
 $ export COURSE
 $ zsh -c 'echo "child sees: [$COURSE]"'               # (c) child sees: [CS204]
+$ env -u COURSE zsh -c 'echo "child sees: [$COURSE]"' # (c) child sees: [] while parent keeps COURSE!
 $ unset COURSE
 \end{lstlisting}
-\textbf{Explanation:} Child processes inherit only the exported environment block, not internal shell variables. Prefixing \texttt{VAR=val cmd} places \texttt{VAR} solely into \texttt{cmd}'s environment.
+\textbf{Explanation:} Child processes inherit only the exported environment block, not internal shell variables. Prefixing \texttt{VAR=val cmd} places \texttt{VAR} solely into \texttt{cmd}'s environment, while \texttt{env -u VAR cmd} selectively strips an exported variable for that single child run.
 
 \solution{c8e2}{Inspecting and deduplicating PATH}
 \begin{lstlisting}
@@ -1099,7 +1138,7 @@ $ rg -un 'TODO'                               # (b) -u ignores .gitignore -> inc
 $ rg --hidden -n '^[A-Z_]+=.*$'               # (c) --hidden includes .env -> finds SECRET_KEY=dev-only
 $ rg --files && rg --files -g '!*.json'       # (d) project files, then excluding *.json
 \end{lstlisting}
-\textbf{Explanation:} Memorising \texttt{rg}'s two visibility knobs --- \texttt{--hidden} (dotfiles) and \texttt{-u} (\texttt{.gitignore}) --- guarantees you are never surprised when searching configs or build artifacts.
+\textbf{Explanation:} Memorising \texttt{rg}'s two visibility knobs --- \texttt{--hidden} (dotfiles) and \texttt{-u} (\texttt{.gitignore}, active inside Git repositories such as \texttt{ch10} initialised with \texttt{git init -q}) --- guarantees you are never surprised when searching configs or build artifacts.
 
 \solution{c10e3}{Vim muscle-memory drill}
 Open \texttt{vim edit-me.txt} (starts in Normal mode):
@@ -1191,6 +1230,11 @@ printf '%s\n' "$report"
 [[ "$(jq -r '.pass' <<< "$report")" == "true" ]]
 \end{lstlisting}
 \textbf{Explanation:} \texttt{rg} exits \texttt{1} when zero matches are found, so \texttt{(rg ... || true)} prevents \texttt{set -e} from aborting on a clean repo! \texttt{rg --json} emits structured match events (eliminating colons-in-filenames parsing bugs), \texttt{--hidden --glob '!.git'} scans \texttt{.env.local} while still honouring \texttt{.gitignore} on \texttt{vendor/}, and the final line exits \texttt{1} whenever \texttt{pass} is \texttt{false}.
+
+\solution{c10e9}{Editing in nano and survival chords in Emacs}
+(a) Launch \texttt{nano quick-note.txt}, type the two lines, then press: \key{Ctrl}+\key{O} \key{Return} (save without quitting), \key{Ctrl}+\key{W} \texttt{<word>} \key{Return} (search), move to line 2 and press \key{Ctrl}+\key{K} (cut line) followed twice by \key{Ctrl}+\key{U} (paste twice), and finally \key{Ctrl}+\key{X} \texttt{Y} \key{Return} (exit saving changes).
+(b) Run \texttt{ls -l /usr/bin/nano} and \texttt{nano --version}: on stock modern macOS \texttt{/usr/bin/nano} is a symlink to \texttt{pico} (unless Homebrew GNU \texttt{nano} is earlier on \texttt{PATH}).
+(c) Emacs terminal launch and chords: \texttt{emacs -nw quick-note.txt}; save \texttt{C-x C-s}; cancel any command prompt \texttt{C-g}; interactive tutorial \texttt{C-h t}; quit \texttt{C-x C-c}.
 
 %% ============================================================
 \section{Chapter 11 Solutions: Git from the Command Line}
@@ -1325,12 +1369,12 @@ $ cd ~/terminal-practice/ch12-ex/e1
 $ COPYFILE_DISABLE=1 tar -czf widget-1.0.0.tar.gz \
     --exclude='.DS_Store' --exclude='cache' --exclude='*.tmp' \
     -C . widget
-$ tar -tzf widget-1.0.0.tar.gz                # shows only widget/, widget/src/, widget/src/main.py (no ._main.py!)
+$ COPYFILE_DISABLE=1 tar -tzf widget-1.0.0.tar.gz   # shows only widget/, widget/src/, widget/src/main.py (no ._main.py!)
 $ shasum -a 256 widget-1.0.0.tar.gz > widget-1.0.0.tar.gz.sha256
 $ shasum -a 256 -c widget-1.0.0.tar.gz.sha256
 $ mkdir -p verify-out && tar -xzf widget-1.0.0.tar.gz -C verify-out
 \end{lstlisting}
-\textbf{Explanation:} Without \texttt{COPYFILE\_DISABLE=1}, the extended attribute we attached via \texttt{xattr -w} causes macOS \texttt{bsdtar} to slip \texttt{widget/src/.\_main.py} into the archive; with \texttt{COPYFILE\_DISABLE=1}, the tarball is 100\% clean for Linux deployment.
+\textbf{Explanation:} Without \texttt{COPYFILE\_DISABLE=1} during archive creation, the extended attribute we attached via \texttt{xattr -w} causes macOS \texttt{bsdtar} to slip \texttt{widget/src/.\_main.py} into the archive (and note that macOS \texttt{tar -tzf} hides \texttt{.\_*} entries when listing unless you prefix \texttt{COPYFILE\_DISABLE=1} there too!). With \texttt{COPYFILE\_DISABLE=1}, the tarball is 100\% clean for Linux deployment.
 
 \solution{c12e2}{Extend the Git pre-commit hook}
 Add these two checks inside the \texttt{while IFS= read -r file} loop of Capstone 3's \texttt{.git/\allowbreak hooks/\allowbreak pre-commit}:
@@ -1371,6 +1415,20 @@ Resolve \texttt{readlink "\$root\_dir/current"} first and explicitly skip that r
 #!/usr/bin/env bash
 # Save as ~/terminal-practice/ch12-ex/e3/deploy-site.sh
 set -euo pipefail
+shopt -s nullglob
+
+test_pid=""
+stage_dir=""
+deployed=0
+cleanup() {
+    if [[ -n "${test_pid:-}" ]] && kill -0 "$test_pid" 2>/dev/null; then
+        kill "$test_pid" 2>/dev/null || true
+    fi
+    if (( deployed == 0 )) && [[ -n "${stage_dir:-}" && -d "$stage_dir" ]]; then
+        rm -rf -- "$stage_dir"
+    fi
+}
+trap cleanup EXIT
 
 log() { printf '[deploy] %s\n' "$*" >&2; }
 die() { log "FAILED: $*"; exit 1; }
@@ -1379,7 +1437,17 @@ if [[ "${1:-}" == "--rollback" ]]; then
     root_dir="${2:?Usage: ${0##*/} --rollback DEPLOY_ROOT}"
     [[ -L "$root_dir/current" ]] || die "No active current symlink in $root_dir"
     active="$(basename "$(readlink "$root_dir/current")")"
-    prev="$(ls -1 "$root_dir/releases" | grep -vxF "$active" | tail -n 1 || true)"
+    prev=""
+    cand=""
+    for d in "$root_dir"/releases/*; do
+        [[ -d "$d" ]] || continue
+        name="${d##*/}"
+        if [[ "$name" == "$active" ]]; then
+            prev="$cand"
+            break
+        fi
+        cand="$name"
+    done
     [[ -n "$prev" ]] || die "No previous release available to roll back to"
     ln -sfh "releases/$prev" "$root_dir/current"
     log "ROLLED BACK -> releases/$prev (was $active)"
@@ -1388,29 +1456,43 @@ fi
 
 keep=3
 if [[ "${1:-}" == "--keep" ]]; then
-    keep="$2"; shift 2
+    keep="${2:?Missing number after --keep}"
+    [[ "$keep" =~ ^[1-9][0-9]*$ ]] || die "--keep must be a positive integer"
+    shift 2
 fi
-# (Run Capstone 2 staging, HTTP smoke test, and ln -sfh "releases/$rel_id" "$root_dir/current" here...)
+
 rel_id="${1:?Usage: ${0##*/} [--keep N] REL_ID SRC DEPLOY_ROOT}"
-src_dir="$2"; root_dir="$3"
+src_dir="${2:?Missing SRC}"; root_dir="${3:?Missing DEPLOY_ROOT}"
+[[ -d "$src_dir" ]] || die "Source not found: $src_dir"
 mkdir -p "$root_dir/releases"
+[[ ! -e "$root_dir/releases/$rel_id" ]] || die "Release $rel_id already exists"
 stage_dir="$root_dir/releases/$rel_id"
-rsync -a --exclude='.DS_Store' "$src_dir/" "$stage_dir/"
+
+rsync -a --exclude='.DS_Store' --exclude='*.tmp' "$src_dir/" "$stage_dir/"
+python3 -m http.server 18089 --bind 127.0.0.1 --directory "$stage_dir" >/dev/null 2>&1 &
+test_pid=$!
+sleep 0.4
+health="$(curl -fsS 'http://127.0.0.1:18089/health.json')" || die "Smoke test HTTP error"
+grep -q '"status":"ok"' <<< "$health" || die "Unhealthy payload: $health"
+
 ln -sfh "releases/$rel_id" "$root_dir/current"
+deployed=1
 log "LIVE -> releases/$rel_id"
 
 active="$(basename "$(readlink "$root_dir/current")")"
+rels=("$root_dir"/releases/*)
 count=0
-while IFS= read -r r; do
-    [[ -n "$r" ]] || continue
+for (( idx = ${#rels[@]} - 1; idx >= 0; idx-- )); do
+    [[ -d "${rels[idx]}" ]] || continue
+    r="${rels[idx]##*/}"
     (( count += 1 ))
     if (( count > keep )) && [[ "$r" != "$active" ]]; then
         log "Pruning old release: $r"
-        rm -rf -- "$root_dir/releases/$r"
+        rm -rf -- "${rels[idx]}"
     fi
-done < <(ls -1r "$root_dir/releases")
+done
 \end{lstlisting}
-\textbf{Explanation:} Using ISO-prefixed release IDs (\texttt{20261229-01-v1}, \texttt{20261229-02-v2}, \ldots) ensures reverse alphabetical order (\texttt{ls -1r}) matches reverse chronological order, and guarding \texttt{[[ "\$r" != "\$active" ]]} makes it impossible to prune the live release!
+\textbf{Explanation:} Using ISO-prefixed release IDs (\texttt{20261229-01-v1}, \texttt{20261229-02-v2}, \ldots) ensures sorted glob order matches chronological order: \texttt{--rollback} walks forward until \texttt{\$active} and picks the release immediately \emph{prior} to it (so rolling back repeatedly walks cleanly from \texttt{v4} $\rightarrow$ \texttt{v3} $\rightarrow$ \texttt{v2}), failed smoke-test directories are removed automatically by \texttt{cleanup}, and guarding \texttt{[[ "\$r" != "\$active" ]]} makes it impossible to prune the live release!
 
 \solution{c12e4}{Markdown + JSON engineering status dashboard}
 \begin{lstlisting}[style=script]
@@ -1428,8 +1510,8 @@ todos="$(git -C "$repo" grep -nE 'TODO|FIXME' || true)"
 todo_n=0
 [[ -n "$todos" ]] && todo_n="$(printf '%s\n' "$todos" | wc -l | tr -d ' ')"
 
-top_ip="$(cat "$logs"/*.log | awk '{print $2}' | sort | uniq -c | sort -nr | head -n 1 | awk '{print $2 " (" $1 ")"}')"
-stats="$(cat "$logs"/*.log | awk '{n++; ms+=$5; if($4>=500) e++} END {printf "%d|%d|%.1f", n, e+0, ms/n}')"
+top_ip="$(awk '{c[$1]++} END {for (ip in c) print c[ip], ip}' "$logs"/*.log | sort -nr | head -n 1 | awk '{print $2 " (" $1 ")"}')"
+stats="$(awk '{n++; ms+=$5; if($4>=500) e++} END {printf "%d|%d|%.1f", n, e+0, ms/n}' "$logs"/*.log)"
 IFS='|' read -r reqs errs avg_ms <<< "$stats"
 
 cat > "$out" <<EOF
@@ -1438,6 +1520,11 @@ cat > "$out" <<EOF
 ## Repository Status
 - Branch: \`$branch\` at commit \`$sha\`
 - Open TODO/FIXME markers: **$todo_n**
+
+### Open TODO / FIXME Lines
+\`\`\`
+${todos:-None}
+\`\`\`
 
 ### Recent Commits
 \`\`\`

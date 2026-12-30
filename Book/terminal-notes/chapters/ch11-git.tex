@@ -240,7 +240,7 @@ Deleted branch feat-mul (was 7d2b81a).
 \cmdpart{Line by line}
 \begin{itemize}
   \item[First block 1--12] Creates \texttt{feat-mul}, commits one version of \texttt{mul()} (\texttt{-am} stages modified \emph{already-tracked} files and commits), then switches back to \texttt{main} and commits a competing change on the exact same lines.
-  \item[First block 13--24] \texttt{git merge feat-mul} detects overlapping edits and pauses safely. Inside \texttt{calc.py}, lines between \texttt{<<<<<<< HEAD} and \texttt{=======} are what is currently on \texttt{main}; lines between \texttt{=======} and \texttt{>>>>>>> feat-mul} came from \texttt{feat-mul}. (If you ever panic, \texttt{git merge --abort} restores everything right back to before the merge!)
+  \item[First block 13--23] \texttt{git merge feat-mul} detects overlapping edits and pauses safely. Inside \texttt{calc.py}, lines between \texttt{<<<<<<< HEAD} and \texttt{=======} are what is currently on \texttt{main}; lines between \texttt{=======} and \texttt{>>>>>>> feat-mul} came from \texttt{feat-mul}. (If you ever panic, \texttt{git merge --abort} restores everything right back to before the merge!)
   \item[Second block 1--15] Edit the file to look exactly how it should (removing all \texttt{<<<}, \texttt{===}, \texttt{>>>} markers!), run \texttt{git add calc.py} to mark the conflict resolved, run \texttt{git commit}, and tidy up the merged branch with \texttt{git branch -d feat-mul} (\texttt{-d} safely refuses to delete unmerged branches).
 \end{itemize}
 

@@ -1,4 +1,4 @@
-\contentsline {chapter}{How to Use These Notes}{vi}{chapter*.2}%
+\contentsline {chapter}{How to Use These Notes}{vii}{chapter*.2}%
 \contentsline {chapter}{\numberline {1}Terminal and Shell Basics, Getting Help}{1}{chapter.1}%
 \contentsline {section}{\numberline {1.1}What is the terminal, and what is a shell?}{1}{section.1.1}%
 \contentsline {section}{\numberline {1.2}Reading the prompt}{2}{section.1.2}%
@@ -196,9 +196,9 @@
 \contentsline {section}{\numberline {12.8}Capstone Exercises}{167}{section.12.8}%
 \contentsline {section}{\numberline {12.9}Cheat Sheet: Capstone Engineering \& Glue Tools}{170}{section.12.9}%
 \contentsline {chapter}{\numberline {A}Exercise Solutions}{171}{appendix.A}%
-\contentsline {section}{\numberline {A.1}Chapter 1 Solutions: Terminal and Shell Basics}{171}{section.A.1}%
+\contentsline {section}{\numberline {A.1}Chapter 1 Solutions: Terminal and Shell Basics, Getting Help}{171}{section.A.1}%
 \contentsline {section}{\numberline {A.2}Chapter 2 Solutions: Navigation and File Management}{174}{section.A.2}%
-\contentsline {section}{\numberline {A.3}Chapter 3 Solutions: Viewing, Searching and Finding}{177}{section.A.3}%
+\contentsline {section}{\numberline {A.3}Chapter 3 Solutions: Viewing, Searching and Finding Files}{177}{section.A.3}%
 \contentsline {section}{\numberline {A.4}Chapter 4 Solutions: Pipes, Redirection, Exit Codes and Quoting}{180}{section.A.4}%
 \contentsline {section}{\numberline {A.5}Chapter 5 Solutions: Text Processing}{182}{section.A.5}%
 \contentsline {section}{\numberline {A.6}Chapter 6 Solutions: Permissions, Users and Processes}{185}{section.A.6}%

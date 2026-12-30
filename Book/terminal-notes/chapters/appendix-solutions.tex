@@ -7,7 +7,7 @@
 Every solution below assumes you have run the setup block given in that exercise (inside \texttt{\textasciitilde/terminal-practice}), so your real files remain untouched. Click the back-arrow beneath any heading to jump straight back to the exercise statement.
 
 %% ============================================================
-\section{Chapter 1 Solutions: Terminal and Shell Basics}
+\section{Chapter 1 Solutions: Terminal and Shell Basics, Getting Help}
 
 \solution{c1e1}{Who and where am I?}
 \begin{lstlisting}
@@ -198,7 +198,7 @@ $ mkdir -p restored && tar -xf notes-archive.tar.gz -C restored   # (c) extract 
 \textbf{Explanation:} \texttt{dirname} and \texttt{basename} manipulate path strings without touching disk. Passing \texttt{-k} prevents \texttt{gzip} from deleting \texttt{numbers.log}, \texttt{gunzip -c} streams decompressed bytes to \texttt{stdout}, and \texttt{tar -xf ... -C restored} unpacks the archive cleanly into an isolated target directory.
 
 %% ============================================================
-\section{Chapter 3 Solutions: Viewing, Searching and Finding}
+\section{Chapter 3 Solutions: Viewing, Searching and Finding Files}
 
 \solution{c3e1}{Heads, tails and counts}
 \begin{lstlisting}
@@ -1020,7 +1020,7 @@ if grep -qx 'ABORT' "$src"; then
     die "Poison line ABORT encountered; leaving '$dst' untouched!"
 fi
 
-tr 'a-z' 'A-Z' < "$src" | sort -u > "$tmpdir/out.tmp"
+tr '[:lower:]' '[:upper:]' < "$src" | sort -u > "$tmpdir/out.tmp"
 mv -- "$tmpdir/out.tmp" "$dst"
 \end{lstlisting}
 \textbf{Explanation:} Writing to \texttt{"\$tmpdir/out.tmp"} and finishing with \texttt{mv -- "\$tmpdir/out.tmp" "\$dst"} means \texttt{\$dst} is \emph{never} half-written or truncated if the script fails early, and \texttt{trap cleanup EXIT} deletes \texttt{\$tmpdir} either way.
@@ -1494,7 +1494,7 @@ done
 \end{lstlisting}
 \textbf{Explanation:} Using ISO-prefixed release IDs (\texttt{20261229-01-v1}, \texttt{20261229-02-v2}, \ldots) ensures sorted glob order matches chronological order: \texttt{--rollback} walks forward until \texttt{\$active} and picks the release immediately \emph{prior} to it (so rolling back repeatedly walks cleanly from \texttt{v4} $\rightarrow$ \texttt{v3} $\rightarrow$ \texttt{v2}), failed smoke-test directories are removed automatically by \texttt{cleanup}, and guarding \texttt{[[ "\$r" != "\$active" ]]} makes it impossible to prune the live release!
 
-\solution{c12e4}{Markdown + JSON engineering status dashboard}
+\solution{c12e4}{Markdown engineering status dashboard}
 \begin{lstlisting}[style=script]
 #!/usr/bin/env bash
 # Save as ~/terminal-practice/ch12-ex/e4/daily-digest.sh
@@ -1637,7 +1637,7 @@ curl -fsS 'http://127.0.0.1:18096/health.json' | grep -q '"ok"' || die "Smoke te
 kill "$test_pid" 2>/dev/null || true; test_pid=""
 
 ln -sfh "releases/$tag" "$work/current"
-printf '{"ts":"%s","service":"%s","version":"%s","commit":"%s","sha256":"%s"}\n' \
+printf '{"timestamp":"%s","service":"%s","version":"%s","commit":"%s","sha256":"%s"}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$svc" "$ver" "$commit" "$sha256" >> "$work/deployments.jsonl"
 log "DEPLOYED $tag -> $(readlink "$work/current")"
 \end{lstlisting}
@@ -1646,6 +1646,19 @@ log "DEPLOYED $tag -> $(readlink "$work/current")"
 $ mkdir -p ~/terminal-practice/ch12-ex/e6 && cd ~/terminal-practice/ch12-ex/e6
 $ git init --bare -b main remote.git && git clone remote.git service-dev
 $ cd service-dev && git config user.name "Alex" && git config user.email "alex@example.edu"
+$ cat > .git/hooks/pre-commit <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+while IFS= read -r f; do
+    if git show ":$f" | grep -qiE '(api_key|secret|password|token)[[:space:]]*[:=]'; then
+        echo "[pre-commit] Blocked secret in $f" >&2; exit 1
+    fi
+    if [[ "$f" == *.json ]]; then
+        git show ":$f" | python3 -m json.tool >/dev/null
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM)
+EOF
+$ chmod u+x .git/hooks/pre-commit
 $ mkdir -p public
 $ echo '{"service":"catalog","version":"1.0.0","port":18095}' > config.json
 $ echo '<h1>Catalog 1.0</h1>' > public/index.html

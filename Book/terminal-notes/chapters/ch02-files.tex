@@ -30,32 +30,146 @@ as directories under \texttt{/Volumes}.
 
 \begin{lstlisting}
 /
-|-- Applications          apps you see in Launchpad
-|-- Library               system-wide settings and support files
-|-- System                macOS itself (read-only, protected)
+|-- Applications          GUI apps (.app bundles) seen in Launchpad
+|-- Library               system-wide settings, fonts and support files
+|-- System                macOS itself (read-only, SIP-protected)
 |-- Users
-|   |-- Shared
+|   |-- Shared            files shared across local accounts
 |   `-- student           your home directory  (~)
 |       |-- Desktop
 |       |-- Documents
 |       |-- Downloads
-|       |-- Library       your app settings (hidden in Finder)
+|       |-- Library       your per-user app settings (hidden in Finder)
 |       `-- terminal-practice
-|-- Volumes               mounted disks, USB sticks, disk images
-|-- bin, sbin, usr        core Unix programs (ls, cp, zsh, ...)
+|-- Volumes               mounted external drives, USB sticks, .dmg images
+|-- bin                   essential Unix commands (ls, cp, mv, rm, zsh, ...)
+|-- cores                 crash core-dump files (empty unless enabled)
+|-- dev                   device and pseudo-device files (/dev/null, /dev/disk0)
+|-- etc -> private/etc    system-wide configuration files (symbolic link)
 |-- opt
-|   `-- homebrew          Homebrew on Apple silicon (Chapter 10)
+|   `-- homebrew          Homebrew packages on Apple silicon (Chapter 10)
 |-- private
-|   |-- etc, tmp, var     real locations of /etc, /tmp, /var
-`-- tmp -> private/tmp    temporary files (a symbolic link)
+|   |-- etc               real location of /etc
+|   |-- tmp               real location of /tmp
+|   `-- var               real location of /var
+|-- sbin                  essential system-administration binaries (mount, ping)
+|-- tmp -> private/tmp    temporary scratch files (symbolic link)
+|-- usr
+|   |-- bin, sbin, share  standard Unix tools, daemons and man pages
+|   `-- local             locally installed software (Homebrew on Intel Macs)
+`-- var -> private/var    logs, caches, spool queues and databases (symlink)
 \end{lstlisting}
 
+\subsection*{Directories in the root (\texttt{/})}
+
+When you run \texttt{ls /} on a Mac, you see two families of directories side by side:
+capitalised folders created by macOS (plus \texttt{/private} and \texttt{/cores}), and
+lowercase folders inherited from classic BSD Unix that you will also meet on every
+Linux server.
+
+\subsubsection*{macOS-specific directories}
+\begin{description}
+  \item[\texttt{/Applications}] Graphical applications installed for all users on the Mac.
+    Every icon in Finder's \emph{Applications} view or Launchpad --- such as
+    \texttt{Safari.app} or \texttt{/Applications/\allowbreak Utilities/\allowbreak Terminal.app} --- is
+    actually a directory bundle ending in \texttt{.app}.
+  \item[\texttt{/System}] The core macOS operating system itself: the kernel, Apple
+    frameworks, built-in system apps and \texttt{/System/\allowbreak Volumes/\allowbreak Data}
+    (where writable files live behind APFS firmlinks). Mounted read-only.
+  \item[\texttt{/Library}] System-wide preferences, fonts, frameworks, application support
+    files and background service definitions (\texttt{LaunchDaemons} and
+    \texttt{LaunchAgents}) shared across all accounts. Do not confuse a Mac's three
+    \texttt{Library} folders: \texttt{/System/Library} belongs to macOS, \texttt{/Library}
+    applies to every user on the machine, and \texttt{\textasciitilde/Library} holds your
+    personal app settings.
+  \item[\texttt{/Users}] Home directories for human accounts (for example
+    \texttt{/Users/student}, abbreviated \texttt{\textasciitilde}), plus \texttt{/Users/Shared}
+    for files exchanged between local accounts on the same Mac.
+  \item[\texttt{/Volumes}] Mount points for storage devices and images: external SSDs,
+    USB flash drives, network shares and opened \texttt{.dmg} disk images appear here as
+    subdirectories (alongside a symbolic link for your startup disk, such as
+    \texttt{Macintosh HD -> /}).
+  \item[\texttt{/private}] A macOS/Darwin container holding the real, writable directories
+    \texttt{/private/etc}, \texttt{/private/tmp} and \texttt{/private/var}. At the root
+    level, \texttt{/etc}, \texttt{/tmp} and \texttt{/var} are symbolic links pointing into
+    \texttt{/private} (which is why \texttt{cd /tmp \&\& pwd -P} prints \texttt{/private/tmp}).
+  \item[\texttt{/cores}] Destination for process memory dumps (\emph{core dumps}) when
+    crash debugging is explicitly enabled; empty during normal use.
+\end{description}
+
+\subsubsection*{Standard Unix directories}
+\begin{description}
+  \item[\texttt{/bin}] Essential user binaries needed to boot, repair and operate the
+    system even in recovery mode: \texttt{ls}, \texttt{cp}, \texttt{mv}, \texttt{rm},
+    \texttt{mkdir}, \texttt{cat}, \texttt{chmod}, \texttt{zsh}, \texttt{bash} and \texttt{sh}.
+  \item[\texttt{/sbin}] Essential system binaries for administration, networking and disk
+    maintenance: \texttt{mount}, \texttt{umount}, \texttt{ifconfig}, \texttt{ping},
+    \texttt{shutdown}, \texttt{reboot} and \texttt{fsck}.
+  \item[\texttt{/usr}] \emph{Unix System Resources} (historically ``user'', before
+    \texttt{/Users} and \texttt{/home} existed): the largest hierarchy of OS-supplied
+    command-line programs, libraries and documentation. Key subdirectories include:
+    \begin{itemize}
+      \item \texttt{/usr/bin} --- hundreds of everyday commands (\texttt{grep},
+            \texttt{find}, \texttt{sed}, \texttt{awk}, \texttt{tar}, \texttt{curl},
+            \texttt{ssh}, \texttt{git}, \texttt{vim}, \ldots);
+      \item \texttt{/usr/sbin} --- system administration tools and daemons
+            (\texttt{lsof}, \texttt{sshd}, \texttt{softwareupdate}, \texttt{screencapture});
+      \item \texttt{/usr/lib} and \texttt{/usr/include} --- shared libraries and C headers;
+      \item \texttt{/usr/share} --- architecture-independent data such as manual pages
+            (\texttt{/usr/share/man}) and word lists (\texttt{/usr/share/dict/words});
+      \item \texttt{/usr/local} --- locally installed third-party software (including
+            Homebrew on Intel Macs), left writable for administrators.
+    \end{itemize}
+  \item[\texttt{/opt}] Optional add-on software packages that keep a self-contained folder
+    tree rather than scattering files across \texttt{/usr}. On Apple silicon Macs,
+    Homebrew installs here under \texttt{/opt/homebrew} (binaries in
+    \texttt{/opt/homebrew/bin}; see Chapters~\ref{ch:config} and~\ref{ch:productivity}).
+  \item[\texttt{/etc}] (\texttt{-> private/etc}) System-wide, plain-text configuration
+    files (``et cetera'' historically; think ``editable text config''):
+    \texttt{/etc/hosts}, \texttt{/etc/shells}, \texttt{/etc/paths}, \texttt{/etc/zshrc},
+    \texttt{/etc/zprofile} and \texttt{/etc/ssh/ssh\_config}. Per-user dotfiles in
+    \texttt{\textasciitilde} extend or override these defaults.
+  \item[\texttt{/var}] (\texttt{-> private/var}) \emph{Variable} data that grows or
+    changes while the system runs: logs (\texttt{/var/log}), mail and print spools,
+    databases, caches and the superuser's home directory on macOS (\texttt{/var/root}).
+  \item[\texttt{/tmp}] (\texttt{-> private/tmp}) World-writable scratch space for
+    short-lived temporary files created by apps, scripts and users. Never keep anything
+    important here: macOS automatically purges old files and clears \texttt{/tmp} on reboot.
+  \item[\texttt{/dev}] Special \emph{device files}. Following the Unix idea that
+    ``everything is a file'', the kernel exposes hardware and virtual byte streams here:
+    disks (\texttt{/dev/disk0}), active terminal tabs (\texttt{/dev/ttys000}), and
+    pseudo-devices such as \texttt{/dev/null} (discards anything written to it;
+    Chapter~\ref{ch:pipes}), \texttt{/dev/zero} (endless zero bytes) and
+    \texttt{/dev/urandom} (random bytes).
+\end{description}
+
 \begin{notebox}[Note: The protected system volume]
-Since macOS Catalina, \texttt{/System} and most of \texttt{/usr} (except \texttt{/usr/local})
-are on a read-only volume protected by System Integrity Protection (SIP). Even
-\texttt{sudo} cannot change them. That is a good thing: you cannot break macOS by accident
-from the terminal. Your own files live under \texttt{/Users/<you>}.
+Since macOS Catalina, \texttt{/System}, \texttt{/bin}, \texttt{/sbin} and most of
+\texttt{/usr} (except \texttt{/usr/local}) live on a cryptographically sealed, read-only
+volume protected by System Integrity Protection (SIP). Even \texttt{sudo} cannot modify
+them. That is a good thing: you cannot break macOS by accident from the terminal. Your
+own files live under \texttt{/Users/<you>}, and third-party tools live under
+\texttt{/opt/homebrew} or \texttt{/usr/local}.
 \end{notebox}
+
+\begin{macbox}[macOS root vs GNU/Linux (Filesystem Hierarchy Standard)]
+When you connect to a Linux server (Chapter~\ref{ch:network}), the Unix directories above
+work the same way, with four notable layout differences:
+\begin{itemize}
+  \item User home directories live under \texttt{/home/<user>} instead of \texttt{/Users/<user>}
+        (on macOS an empty \texttt{/home} stub exists at \texttt{/} for legacy \texttt{autofs}
+        network mounts --- never put files there), and \texttt{root}'s home is \texttt{/root}
+        instead of \texttt{/var/root}.
+  \item \texttt{/etc}, \texttt{/tmp} and \texttt{/var} are real directories directly in
+        \texttt{/}, not symbolic links into \texttt{/private}.
+  \item External drives and extra disks mount under \texttt{/media} or \texttt{/mnt} rather
+        than \texttt{/Volumes}.
+  \item Modern Linux distributions merge \texttt{/bin} and \texttt{/sbin} as symbolic links to
+        \texttt{/usr/bin} and \texttt{/usr/sbin}, and expose virtual kernel directories
+        \texttt{/proc} and \texttt{/sys} (absent on macOS, where tools such as \texttt{ps},
+        \texttt{top} and \texttt{sysctl} query the Darwin kernel directly).
+\end{itemize}
+\end{macbox}
 
 \subsection*{Paths}
 
